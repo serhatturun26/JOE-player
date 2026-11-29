@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.util.LruCache
 import android.view.View
@@ -87,10 +88,21 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedReader
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStreamReader
+import java.io.OutputStream
 import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
 import java.net.URL
+import java.net.URLDecoder
 import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -174,6 +186,697 @@ fun JoeNetworkPoster(
                 modifier = Modifier.size(36.dp)
             )
         }
+    }
+}
+
+/**
+ * Harici kütüphane gerektirmeden çalışan hafif çevrimdışı QR kod matrisi üretici (Version 2 - 25x25 modül).
+ */
+object JoeOfflineQrGenerator {
+    private const val SIZE = 25
+
+    fun generateBitmap(content: String, pixelSize: Int = 512): Bitmap {
+        val matrix = Array(SIZE) { BooleanArray(SIZE) }
+        val reserved = Array(SIZE) { BooleanArray(SIZE) }
+
+        placeFinderPattern(matrix, reserved, 0, 0)
+        placeFinderPattern(matrix, reserved, SIZE - 7, 0)
+        placeFinderPattern(matrix, reserved, 0, SIZE - 7)
+        placeAlignmentPattern(matrix, reserved, 18, 18)
+        placeTimingPatterns(matrix, reserved)
+
+        // Dark module
+        matrix[SIZE - 8][8] = true
+        reserved[SIZE - 8][8] = true
+
+        val payloadBytes = content.toByteArray(StandardCharsets.UTF_8).take(32)
+        val bits = buildDataBits(payloadBytes)
+        fillDataModules(matrix, reserved, bits)
+
+        // Mask 0: (r + c) % 2 == 0
+        for (r in 0 until SIZE) {
+            for (c in 0 until SIZE) {
+                if (!reserved[r][c] && ((r + c) % 2 == 0)) {
+                    matrix[r][c] = !matrix[r][c]
+                }
+            }
+        }
+
+        placeFormatInfo(matrix, reserved)
+
+        val quietZone = 2
+        val totalModules = SIZE + quietZone * 2
+        val bmp = Bitmap.createBitmap(pixelSize, pixelSize, Bitmap.Config.RGB_565)
+        val cell = (pixelSize.toFloat() / totalModules.toFloat()).coerceAtLeast(1f)
+
+        for (py in 0 until pixelSize) {
+            val my = (py / cell).toInt() - quietZone
+            for (px in 0 until pixelSize) {
+                val mx = (px / cell).toInt() - quietZone
+                val isDark = if (my in 0 until SIZE && mx in 0 until SIZE) {
+                    matrix[my][mx]
+                } else {
+                    false
+                }
+                bmp.setPixel(
+                    px,
+                    py,
+                    if (isDark) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                )
+            }
+        }
+        return bmp
+    }
+
+    private fun placeFinderPattern(
+        matrix: Array<BooleanArray>,
+        reserved: Array<BooleanArray>,
+        top: Int,
+        left: Int
+    ) {
+        for (r in -1..7) {
+            for (c in -1..7) {
+                val rr = top + r
+                val cc = left + c
+                if (rr in 0 until SIZE && cc in 0 until SIZE) {
+                    val onBorder = r == 0 || r == 6 || c == 0 || c == 6
+                    val inCenter = r in 2..4 && c in 2..4
+                    matrix[rr][cc] = onBorder || inCenter
+                    reserved[rr][cc] = true
+                }
+            }
+        }
+    }
+
+    private fun placeAlignmentPattern(
+        matrix: Array<BooleanArray>,
+        reserved: Array<BooleanArray>,
+        centerR: Int,
+        centerC: Int
+    ) {
+        for (dr in -2..2) {
+            for (dc in -2..2) {
+                val rr = centerR + dr
+                val cc = centerC + dc
+                if (rr in 0 until SIZE && cc in 0 until SIZE && !reserved[rr][cc]) {
+                    val maxD = maxOf(kotlin.math.abs(dr), kotlin.math.abs(dc))
+                    matrix[rr][cc] = maxD == 0 || maxD == 2
+                    reserved[rr][cc] = true
+                }
+            }
+        }
+    }
+
+    private fun placeTimingPatterns(matrix: Array<BooleanArray>, reserved: Array<BooleanArray>) {
+        for (i in 8 until SIZE - 8) {
+            val dark = i % 2 == 0
+            if (!reserved[6][i]) {
+                matrix[6][i] = dark
+                reserved[6][i] = true
+            }
+            if (!reserved[i][6]) {
+                matrix[i][6] = dark
+                reserved[i][6] = true
+            }
+        }
+    }
+
+    private fun buildDataBits(bytes: List<Byte>): List<Int> {
+        val bits = ArrayList<Int>(352)
+        // Byte mode indicator: 0100
+        bits.addAll(listOf(0, 1, 0, 0))
+        // Character count (8 bits for Version 2 byte mode)
+        val len = bytes.size.coerceIn(0, 255)
+        for (b in 7 downTo 0) {
+            bits.add((len shr b) and 1)
+        }
+        for (byteVal in bytes) {
+            val v = byteVal.toInt() and 0xFF
+            for (b in 7 downTo 0) {
+                bits.add((v shr b) and 1)
+            }
+        }
+        // Terminator + pad bytes up to 352 bits (44 bytes)
+        repeat(4) {
+            if (bits.size < 352) bits.add(0)
+        }
+        while (bits.size % 8 != 0 && bits.size < 352) {
+            bits.add(0)
+        }
+        val padBytes = listOf(0xEC, 0x11)
+        var padIdx = 0
+        while (bits.size < 352) {
+            val p = padBytes[padIdx % padBytes.size]
+            for (b in 7 downTo 0) {
+                if (bits.size < 352) {
+                    bits.add((p shr b) and 1)
+                }
+            }
+            padIdx++
+        }
+        return bits
+    }
+
+    private fun fillDataModules(
+        matrix: Array<BooleanArray>,
+        reserved: Array<BooleanArray>,
+        bits: List<Int>
+    ) {
+        var bitIdx = 0
+        var upward = true
+        var col = SIZE - 1
+        while (col > 0) {
+            if (col == 6) {
+                col--
+                continue
+            }
+            val rows = if (upward) (SIZE - 1 downTo 0) else (0 until SIZE)
+            for (r in rows) {
+                for (cOffset in 0..1) {
+                    val c = col - cOffset
+                    if (c in 0 until SIZE && !reserved[r][c]) {
+                        val bit = if (bitIdx < bits.size) bits[bitIdx] else ((r + c) and 1)
+                        matrix[r][c] = bit == 1
+                        reserved[r][c] = true
+                        bitIdx++
+                    }
+                }
+            }
+            upward = !upward
+            col -= 2
+        }
+    }
+
+    private fun placeFormatInfo(matrix: Array<BooleanArray>, reserved: Array<BooleanArray>) {
+        // Level L (01) + Mask 0 (000) -> 01000 with BCH bits -> 0x77C0
+        val fmtBits = (0 until 15).map { idx -> ((0x77C0 shr (14 - idx)) and 1) == 1 }
+        val aroundTopLeft = listOf(
+            0 to 8, 1 to 8, 2 to 8, 3 to 8, 4 to 8, 5 to 8, 7 to 8, 8 to 8,
+            8 to 7, 8 to 5, 8 to 4, 8 to 3, 8 to 2, 8 to 1, 8 to 0
+        )
+        aroundTopLeft.forEachIndexed { i, (r, c) ->
+            matrix[r][c] = fmtBits[i]
+            reserved[r][c] = true
+        }
+        for (i in 0 until 7) {
+            val r = SIZE - 1 - i
+            matrix[r][8] = fmtBits[i]
+            reserved[r][8] = true
+        }
+        for (i in 7 until 15) {
+            val c = SIZE - 15 + i
+            matrix[8][c] = fmtBits[i]
+            reserved[8][c] = true
+        }
+    }
+}
+
+object JoeLocalIpHelper {
+    @Suppress("DEPRECATION")
+    fun detectLocalIp(context: Context): String? {
+        runCatching {
+            val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            val wifiIpInt = wifiManager?.connectionInfo?.ipAddress ?: 0
+            if (wifiIpInt != 0) {
+                val ip = String.format(
+                    Locale.ROOT,
+                    "%d.%d.%d.%d",
+                    wifiIpInt and 0xff,
+                    (wifiIpInt shr 8) and 0xff,
+                    (wifiIpInt shr 16) and 0xff,
+                    (wifiIpInt shr 24) and 0xff
+                )
+                if (!ip.startsWith("127.") && ip != "0.0.0.0") {
+                    return ip
+                }
+            }
+        }
+        return runCatching {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching null
+            for (intf in interfaces) {
+                if (!intf.isUp || intf.isLoopback) continue
+                for (addr in intf.inetAddresses) {
+                    if (!addr.isLoopbackAddress && addr is Inet4Address) {
+                        val host = addr.hostAddress.orEmpty()
+                        if (host.isNotBlank() && !host.startsWith("127.")) {
+                            return@runCatching host
+                        }
+                    }
+                }
+            }
+            null
+        }.getOrNull()
+    }
+}
+
+data class RemotePlaylistPayload(
+    val name: String,
+    val type: PlaylistType,
+    val serverUrl: String,
+    val username: String = "",
+    val password: String = ""
+)
+
+class JoeRemoteUploadServer(
+    private val context: Context,
+    private val port: Int = 8765,
+    private val onPlaylistReceived: (RemotePlaylistPayload) -> Unit
+) {
+    private var serverSocket: ServerSocket? = null
+    @Volatile
+    private var running = false
+    private var thread: Thread? = null
+
+    fun start() {
+        if (running) return
+        running = true
+        thread = Thread({
+            try {
+                val socket = ServerSocket(port).apply { reuseAddress = true }
+                serverSocket = socket
+                while (running && !socket.isClosed) {
+                    val client = try {
+                        socket.accept()
+                    } catch (_: Exception) {
+                        break
+                    }
+                    Thread({ handleClient(client) }, "JoeQrClient").start()
+                }
+            } catch (_: Exception) {
+            } finally {
+                running = false
+            }
+        }, "JoeQrServer").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    fun stop() {
+        running = false
+        runCatching { serverSocket?.close() }
+        serverSocket = null
+    }
+
+    private fun handleClient(client: Socket) {
+        client.use { sock ->
+            sock.soTimeout = 10000
+            val input = sock.getInputStream()
+            val out = sock.getOutputStream()
+
+            val headerData = readHttpHeaders(input) ?: return
+            val headerText = String(headerData, StandardCharsets.ISO_8859_1)
+            val lines = headerText.split("\r\n")
+            val requestLine = lines.firstOrNull().orEmpty()
+            val parts = requestLine.split(" ")
+            val method = parts.getOrNull(0).orEmpty().uppercase(Locale.ROOT)
+            val rawPath = parts.getOrNull(1).orEmpty().substringBefore("?")
+
+            val contentLength = lines.firstOrNull {
+                it.startsWith("Content-Length:", ignoreCase = true)
+            }?.substringAfter(":")?.trim()?.toIntOrNull() ?: 0
+
+            val bodyBytes = if (contentLength > 0 && contentLength <= 20 * 1024 * 1024) {
+                readExactBytes(input, contentLength)
+            } else {
+                ByteArray(0)
+            }
+
+            if (method == "GET" && (rawPath == "/" || rawPath.isBlank())) {
+                sendHtmlResponse(out, buildUploadPageHtml())
+                return
+            }
+
+            if (method == "POST" && rawPath == "/upload") {
+                val contentType = lines.firstOrNull {
+                    it.startsWith("Content-Type:", ignoreCase = true)
+                }.orEmpty()
+
+                val payload = parseUploadPayload(contentType, bodyBytes)
+                if (payload == null) {
+                    sendHtmlResponse(
+                        out,
+                        buildResultPageHtml(
+                            ok = false,
+                            message = "Eksik bilgi gönderildi. Xtream için sunucu, kullanıcı ve şifre; M3U için bağlantı veya .m3u/.m3u8 dosyası seçin."
+                        )
+                    )
+                    return
+                }
+
+                onPlaylistReceived(payload)
+                sendHtmlResponse(
+                    out,
+                    buildResultPageHtml(
+                        ok = true,
+                        message = "\"${payload.name}\" cihazdaki JOE Player'a gönderildi ve yükleniyor!"
+                    )
+                )
+                return
+            }
+
+            sendNotFound(out)
+        }
+    }
+
+    private fun readHttpHeaders(input: java.io.InputStream): ByteArray? {
+        val buf = ByteArrayOutputStream()
+        val window = ByteArray(4)
+        var matched = 0
+        while (buf.size() < 32768) {
+            val b = input.read()
+            if (b == -1) {
+                return if (buf.size() > 0) buf.toByteArray() else null
+            }
+            buf.write(b)
+            window[matched % 4] = b.toByte()
+            matched++
+            if (matched >= 4) {
+                val i = matched - 4
+                if (window[i % 4] == '\r'.code.toByte() &&
+                    window[(i + 1) % 4] == '\n'.code.toByte() &&
+                    window[(i + 2) % 4] == '\r'.code.toByte() &&
+                    window[(i + 3) % 4] == '\n'.code.toByte()
+                ) {
+                    return buf.toByteArray()
+                }
+            }
+        }
+        return buf.toByteArray()
+    }
+
+    private fun readExactBytes(input: java.io.InputStream, length: Int): ByteArray {
+        val out = ByteArray(length)
+        var total = 0
+        while (total < length) {
+            val read = input.read(out, total, length - total)
+            if (read <= 0) break
+            total += read
+        }
+        return out.copyOf(total)
+    }
+
+    private fun parseUploadPayload(contentType: String, bodyBytes: ByteArray): RemotePlaylistPayload? {
+        if (contentType.contains("multipart/form-data", ignoreCase = true)) {
+            val boundary = Regex("""boundary=([^;\s]+)""", RegexOption.IGNORE_CASE)
+                .find(contentType)?.groupValues?.getOrNull(1)?.trim('"')
+                ?: return null
+            return parseMultipart(boundary, bodyBytes)
+        }
+
+        val formString = String(bodyBytes, StandardCharsets.UTF_8)
+        val params = mutableMapOf<String, String>()
+        formString.split("&").forEach { pair ->
+            if (pair.isNotEmpty()) {
+                val idx = pair.indexOf('=')
+                if (idx > 0) {
+                    val k = URLDecoder.decode(pair.substring(0, idx), "UTF-8")
+                    val v = URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
+                    params[k] = v
+                }
+            }
+        }
+        return buildPayloadFromFields(
+            mode = params["mode"].orEmpty(),
+            name = params["name"].orEmpty(),
+            xtreamUrl = params["xtreamUrl"].orEmpty(),
+            username = params["username"].orEmpty(),
+            password = params["password"].orEmpty(),
+            m3uUrl = params["m3uUrl"].orEmpty(),
+            fileContent = "",
+            fileName = ""
+        )
+    }
+
+    private fun parseMultipart(boundary: String, bodyBytes: ByteArray): RemotePlaylistPayload? {
+        val fields = mutableMapOf<String, String>()
+        var uploadedFileName = ""
+        var uploadedFileBytes: ByteArray? = null
+
+        val boundaryBytes = "--$boundary".toByteArray(StandardCharsets.ISO_8859_1)
+        val positions = findAllByteSequences(bodyBytes, boundaryBytes)
+        for (i in 0 until positions.size - 1) {
+            val partStart = positions[i] + boundaryBytes.size
+            val partEnd = positions[i + 1]
+            if (partEnd <= partStart) continue
+
+            var sliceStart = partStart
+            if (sliceStart + 1 < bodyBytes.size &&
+                bodyBytes[sliceStart] == '\r'.code.toByte() &&
+                bodyBytes[sliceStart + 1] == '\n'.code.toByte()
+            ) {
+                sliceStart += 2
+            }
+
+            var sliceEnd = partEnd
+            if (sliceEnd - 2 >= sliceStart &&
+                bodyBytes[sliceEnd - 2] == '\r'.code.toByte() &&
+                bodyBytes[sliceEnd - 1] == '\n'.code.toByte()
+            ) {
+                sliceEnd -= 2
+            }
+
+            val part = bodyBytes.copyOfRange(sliceStart, sliceEnd)
+            val sepIdx = indexOfDoubleCrlf(part)
+            if (sepIdx < 0) continue
+
+            val partHeaders = String(part.copyOfRange(0, sepIdx), StandardCharsets.ISO_8859_1)
+            val partBody = part.copyOfRange(sepIdx + 4, part.size)
+
+            val nameMatch = Regex("""name="([^"]*)"""").find(partHeaders)
+            val fieldName = nameMatch?.groupValues?.getOrNull(1).orEmpty()
+            val fileMatch = Regex("""filename="([^"]*)"""").find(partHeaders)
+            val fileName = fileMatch?.groupValues?.getOrNull(1).orEmpty()
+
+            if (fileName.isNotBlank() && partBody.isNotEmpty()) {
+                uploadedFileName = fileName
+                uploadedFileBytes = partBody
+            } else if (fieldName.isNotBlank()) {
+                fields[fieldName] = String(partBody, StandardCharsets.UTF_8).trim()
+            }
+        }
+
+        val fileText = uploadedFileBytes?.let { String(it, StandardCharsets.UTF_8) }.orEmpty()
+        return buildPayloadFromFields(
+            mode = fields["mode"].orEmpty(),
+            name = fields["name"].orEmpty(),
+            xtreamUrl = fields["xtreamUrl"].orEmpty(),
+            username = fields["username"].orEmpty(),
+            password = fields["password"].orEmpty(),
+            m3uUrl = fields["m3uUrl"].orEmpty(),
+            fileContent = fileText,
+            fileName = uploadedFileName
+        )
+    }
+
+    private fun buildPayloadFromFields(
+        mode: String,
+        name: String,
+        xtreamUrl: String,
+        username: String,
+        password: String,
+        m3uUrl: String,
+        fileContent: String,
+        fileName: String
+    ): RemotePlaylistPayload? {
+        return if (mode.equals("xtream", ignoreCase = true)) {
+            if (xtreamUrl.isBlank() || username.isBlank() || password.isBlank()) return null
+            RemotePlaylistPayload(
+                name = name.ifBlank { "QR Xtream Liste" },
+                type = PlaylistType.XTREAM,
+                serverUrl = xtreamUrl.trim(),
+                username = username.trim(),
+                password = password.trim()
+            )
+        } else {
+            if (fileContent.isNotBlank()) {
+                val safeName = name.ifBlank {
+                    fileName.substringAfterLast('/').substringAfterLast('\\').ifBlank { "QR M3U8 Dosyası" }
+                }
+                val localFile = File(context.cacheDir, "qr_upload_${System.currentTimeMillis()}.m3u8")
+                localFile.writeText(fileContent, StandardCharsets.UTF_8)
+                RemotePlaylistPayload(
+                    name = safeName,
+                    type = PlaylistType.M3U,
+                    serverUrl = localFile.toURI().toString()
+                )
+            } else if (m3uUrl.isNotBlank()) {
+                RemotePlaylistPayload(
+                    name = name.ifBlank { "QR M3U8 Liste" },
+                    type = PlaylistType.M3U,
+                    serverUrl = m3uUrl.trim()
+                )
+            } else {
+                null
+            }
+        }
+    }
+
+    private fun findAllByteSequences(haystack: ByteArray, needle: ByteArray): List<Int> {
+        val indices = mutableListOf<Int>()
+        if (needle.isEmpty()) return indices
+        var i = 0
+        while (i <= haystack.size - needle.size) {
+            var matched = true
+            for (j in needle.indices) {
+                if (haystack[i + j] != needle[j]) {
+                    matched = false
+                    break
+                }
+            }
+            if (matched) {
+                indices.add(i)
+                i += needle.size
+            } else {
+                i++
+            }
+        }
+        return indices
+    }
+
+    private fun indexOfDoubleCrlf(data: ByteArray): Int {
+        for (i in 0..data.size - 4) {
+            if (data[i] == '\r'.code.toByte() &&
+                data[i + 1] == '\n'.code.toByte() &&
+                data[i + 2] == '\r'.code.toByte() &&
+                data[i + 3] == '\n'.code.toByte()
+            ) {
+                return i
+            }
+        }
+        return -1
+    }
+
+    private fun sendHtmlResponse(out: OutputStream, html: String) {
+        val bytes = html.toByteArray(StandardCharsets.UTF_8)
+        val headers = "HTTP/1.1 200 OK\r\n" +
+            "Content-Type: text/html; charset=UTF-8\r\n" +
+            "Content-Length: ${bytes.size}\r\n" +
+            "Connection: close\r\n\r\n"
+        out.write(headers.toByteArray(StandardCharsets.ISO_8859_1))
+        out.write(bytes)
+        out.flush()
+    }
+
+    private fun sendNotFound(out: OutputStream) {
+        val msg = "Bulunamadı".toByteArray(StandardCharsets.UTF_8)
+        val headers = "HTTP/1.1 404 Not Found\r\n" +
+            "Content-Type: text/plain; charset=UTF-8\r\n" +
+            "Content-Length: ${msg.size}\r\n" +
+            "Connection: close\r\n\r\n"
+        out.write(headers.toByteArray(StandardCharsets.ISO_8859_1))
+        out.write(msg)
+        out.flush()
+    }
+
+    private fun buildUploadPageHtml(): String {
+        return """
+        <!DOCTYPE html>
+        <html lang="tr">
+        <head>
+          <meta charset="UTF-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+          <title>JOE Player - Liste Gönder</title>
+          <style>
+            * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, Roboto, sans-serif; }
+            body { margin: 0; background: #152228; color: #f1f5f7; padding: 18px; }
+            .box { max-width: 480px; margin: 0 auto; background: #263b45; border-radius: 16px; padding: 20px; border: 1px solid #334e5c; }
+            h2 { margin: 0 0 6px; color: #29b6f6; }
+            p.sub { margin: 0 0 16px; color: #9eb3bd; font-size: 13px; }
+            .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+            .tab { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid #334e5c; background: #1d2e36; color: #9eb3bd; font-weight: 700; cursor: pointer; }
+            .tab.active { background: #0088cc; color: #fff; border-color: #29b6f6; }
+            label { display: block; font-size: 12px; color: #9eb3bd; margin: 10px 0 5px; }
+            input[type="text"], input[type="password"], input[type="file"] {
+              width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid #334e5c;
+              background: #1d2e36; color: #f1f5f7; font-size: 14px;
+            }
+            .btn { width: 100%; margin-top: 18px; padding: 13px; border: none; border-radius: 12px;
+              background: #0088cc; color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; }
+            .hint { font-size: 11px; color: #9eb3bd; margin-top: 6px; }
+            .hidden { display: none; }
+          </style>
+        </head>
+        <body>
+          <div class="box">
+            <h2>JOE Player Uzaktan Yükleme</h2>
+            <p class="sub">Xtream Codes bilgilerini veya M3U8 bağlantı/dosyanı gönder.</p>
+
+            <div class="tabs">
+              <button type="button" id="tabXtream" class="tab active" onclick="setMode('xtream')">Xtream Codes</button>
+              <button type="button" id="tabM3u" class="tab" onclick="setMode('m3u')">M3U / M3U8 Dosya</button>
+            </div>
+
+            <form method="POST" action="/upload" enctype="multipart/form-data">
+              <input type="hidden" id="modeInput" name="mode" value="xtream" />
+
+              <label>Liste Adı</label>
+              <input type="text" name="name" placeholder="Örn: Ev TV Listesi" />
+
+              <div id="xtreamFields">
+                <label>Sunucu URL</label>
+                <input type="text" name="xtreamUrl" placeholder="http://sunucu-adresi:8080" />
+
+                <label>Kullanıcı Adı</label>
+                <input type="text" name="username" placeholder="Kullanıcı adı" />
+
+                <label>Şifre</label>
+                <input type="password" name="password" placeholder="Şifre" />
+              </div>
+
+              <div id="m3uFields" class="hidden">
+                <label>M3U / M3U8 Bağlantısı (İsteğe bağlı)</label>
+                <input type="text" name="m3uUrl" placeholder="https://.../liste.m3u8" />
+
+                <label>Veya Cihazdan .m3u / .m3u8 Dosyası Seç</label>
+                <input type="file" name="m3uFile" accept=".m3u,.m3u8,text/plain,application/x-mpegurl,audio/x-mpegurl,*/*" />
+                <div class="hint">Dosya seçersen cihazdaki .m3u / .m3u8 içeriği doğrudan aktarılır.</div>
+              </div>
+
+              <button type="submit" class="btn">Cihaza Gönder</button>
+            </form>
+          </div>
+
+          <script>
+            function setMode(m) {
+              document.getElementById('modeInput').value = m;
+              document.getElementById('tabXtream').className = m === 'xtream' ? 'tab active' : 'tab';
+              document.getElementById('tabM3u').className = m === 'm3u' ? 'tab active' : 'tab';
+              document.getElementById('xtreamFields').className = m === 'xtream' ? '' : 'hidden';
+              document.getElementById('m3uFields').className = m === 'm3u' ? '' : 'hidden';
+            }
+          </script>
+        </body>
+        </html>
+        """.trimIndent()
+    }
+
+    private fun buildResultPageHtml(ok: Boolean, message: String): String {
+        val color = if (ok) "#29b6f6" else "#ef5350"
+        val title = if (ok) "Gönderildi" else "Uyarı"
+        return """
+        <!DOCTYPE html>
+        <html lang="tr">
+        <head>
+          <meta charset="UTF-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+          <title>JOE Player</title>
+          <style>
+            body { margin: 0; background: #152228; color: #f1f5f7; font-family: sans-serif; padding: 24px; }
+            .card { max-width: 460px; margin: 0 auto; background: #263b45; padding: 22px; border-radius: 16px; border: 1px solid #334e5c; }
+            h2 { color: $color; margin-top: 0; }
+            a { display: inline-block; margin-top: 16px; padding: 10px 16px; background: #0088cc; color: #fff; text-decoration: none; border-radius: 10px; font-weight: 700; }
+          </style>
+        </head>
+        <body>
+          <div class="card">
+            <h2>$title</h2>
+            <p>$message</p>
+            <a href="/">Yeni Liste Gönder</a>
+          </div>
+        </body>
+        </html>
+        """.trimIndent()
     }
 }
 
@@ -507,15 +1210,20 @@ object JoePlaylistFetcher {
 
     private fun normalizeBaseUrl(rawUrl: String): String {
         var url = rawUrl.trim()
-        if (!url.startsWith("http://") && !url.startsWith("https://")) {
+        if (!url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith("file://")) {
             url = "http://$url"
         }
-        return url.trimEnd('/')
+        return if (url.startsWith("file://")) url else url.trimEnd('/')
     }
 
-    private fun downloadText(urlString: String): String {
-        val url = URL(urlString)
-        val conn = (url.openConnection() as HttpURLConnection).apply {
+    private fun readSourceText(rawUrl: String): String {
+        val url = normalizeBaseUrl(rawUrl)
+        if (url.startsWith("file://")) {
+            val file = File(URL(url).toURI())
+            return file.readText(StandardCharsets.UTF_8)
+        }
+        val target = URL(url)
+        val conn = (target.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15000
             readTimeout = 20000
@@ -527,6 +1235,10 @@ object JoePlaylistFetcher {
             throw Exception("HTTP $code")
         }
         return conn.inputStream.bufferedReader().use { it.readText() }
+    }
+
+    private fun downloadText(urlString: String): String {
+        return readSourceText(urlString)
     }
 
     private fun buildSubtitle(group: String, year: String, rating: String, genre: String): String {
@@ -556,8 +1268,7 @@ object JoePlaylistFetcher {
     }
 
     private fun fetchM3u(rawUrl: String): List<JoeChannelItem> {
-        val url = normalizeBaseUrl(rawUrl)
-        val content = downloadText(url)
+        val content = readSourceText(rawUrl)
         val lines = content.lines()
         val items = mutableListOf<JoeChannelItem>()
 
@@ -945,9 +1656,8 @@ fun JoeMainScreen() {
     var isRefreshing by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
-    var selectedTab by remember {
-        mutableStateOf(if (playlists.isEmpty()) JoeTab.PLAYLISTS else JoeTab.LIVE)
-    }
+    var selectedTab by remember { mutableStateOf(JoeTab.LIVE) }
+    var showQrUploadScreen by remember { mutableStateOf(playlists.isEmpty()) }
     var selectedCategory by remember { mutableStateOf("Tümü") }
     var categorySearchQuery by remember { mutableStateOf("") }
     var detailTarget by remember { mutableStateOf<JoeChannelItem?>(null) }
@@ -955,9 +1665,92 @@ fun JoeMainScreen() {
     var showAddPlaylistDialog by remember { mutableStateOf(false) }
     var isBrowserFullscreen by remember { mutableStateOf(false) }
 
+    fun nowFormatted(): String {
+        return SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
+    }
+
+    fun refreshPlaylist(playlist: JoePlaylist, switchToLiveOnSuccess: Boolean = false) {
+        if (isRefreshing) return
+        isRefreshing = true
+        statusMessage = "\"${playlist.name}\" güncelleniyor..."
+
+        coroutineScope.launch {
+            val result = JoePlaylistFetcher.fetchAndParse(playlist)
+            result.onSuccess { fetchedItems ->
+                JoePlaylistStorage.saveCachedItems(context, playlist.id, fetchedItems)
+                val updatedList = playlists.map {
+                    if (it.id == playlist.id) it.copy(lastUpdated = nowFormatted()) else it
+                }
+                playlists = updatedList
+                JoePlaylistStorage.savePlaylists(context, updatedList)
+
+                if (activePlaylist?.id == playlist.id || activePlaylistId == playlist.id) {
+                    allItems = fetchedItems
+                    selectedCategory = "Tümü"
+                    categorySearchQuery = ""
+                }
+                statusMessage = "${fetchedItems.size} içerik yüklendi."
+                if (switchToLiveOnSuccess) {
+                    showQrUploadScreen = false
+                    selectedTab = JoeTab.LIVE
+                }
+            }.onFailure { err ->
+                statusMessage = err.message ?: "Liste güncellenemedi."
+            }
+            isRefreshing = false
+        }
+    }
+
+    fun addPlaylist(newPlaylist: JoePlaylist, switchToLive: Boolean = true) {
+        val updated = playlists + newPlaylist
+        playlists = updated
+        JoePlaylistStorage.savePlaylists(context, updated)
+        activePlaylistId = newPlaylist.id
+        JoePlaylistStorage.setActivePlaylistId(context, newPlaylist.id)
+        refreshPlaylist(newPlaylist, switchToLiveOnSuccess = switchToLive)
+    }
+
+    val currentAddPlaylistRef = rememberUpdatedState { payload: RemotePlaylistPayload ->
+        addPlaylist(
+            JoePlaylist(
+                id = UUID.randomUUID().toString(),
+                name = payload.name,
+                type = payload.type,
+                serverUrl = payload.serverUrl,
+                username = payload.username,
+                password = payload.password,
+                lastUpdated = nowFormatted()
+            ),
+            switchToLive = true
+        )
+    }
+
+    val qrServer = remember {
+        JoeRemoteUploadServer(
+            context = context,
+            port = 8765,
+            onPlaylistReceived = { payload ->
+                val handler = currentAddPlaylistRef.value
+                android.os.Handler(context.mainLooper).post {
+                    handler(payload)
+                }
+            }
+        )
+    }
+
+    DisposableEffect(qrServer) {
+        qrServer.start()
+        onDispose {
+            qrServer.stop()
+        }
+    }
+
     LaunchedEffect(selectedTab) {
         if (selectedTab != JoeTab.BROWSER) {
             isBrowserFullscreen = false
+        }
+        if (selectedTab != JoeTab.PLAYLISTS) {
+            showQrUploadScreen = false
         }
     }
 
@@ -1024,10 +1817,6 @@ fun JoeMainScreen() {
         }
     }
 
-    fun nowFormatted(): String {
-        return SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
-    }
-
     fun startStream(
         item: JoeChannelItem,
         url: String,
@@ -1053,46 +1842,6 @@ fun JoeMainScreen() {
         }
     }
 
-    fun refreshPlaylist(playlist: JoePlaylist, switchToLiveOnSuccess: Boolean = false) {
-        if (isRefreshing) return
-        isRefreshing = true
-        statusMessage = "\"${playlist.name}\" güncelleniyor..."
-
-        coroutineScope.launch {
-            val result = JoePlaylistFetcher.fetchAndParse(playlist)
-            result.onSuccess { fetchedItems ->
-                JoePlaylistStorage.saveCachedItems(context, playlist.id, fetchedItems)
-                val updatedList = playlists.map {
-                    if (it.id == playlist.id) it.copy(lastUpdated = nowFormatted()) else it
-                }
-                playlists = updatedList
-                JoePlaylistStorage.savePlaylists(context, updatedList)
-
-                if (activePlaylist?.id == playlist.id || activePlaylistId == playlist.id) {
-                    allItems = fetchedItems
-                    selectedCategory = "Tümü"
-                    categorySearchQuery = ""
-                }
-                statusMessage = "${fetchedItems.size} içerik yüklendi."
-                if (switchToLiveOnSuccess) {
-                    selectedTab = JoeTab.LIVE
-                }
-            }.onFailure { err ->
-                statusMessage = err.message ?: "Liste güncellenemedi."
-            }
-            isRefreshing = false
-        }
-    }
-
-    fun addPlaylist(newPlaylist: JoePlaylist) {
-        val updated = playlists + newPlaylist
-        playlists = updated
-        JoePlaylistStorage.savePlaylists(context, updated)
-        activePlaylistId = newPlaylist.id
-        JoePlaylistStorage.setActivePlaylistId(context, newPlaylist.id)
-        refreshPlaylist(newPlaylist, switchToLiveOnSuccess = true)
-    }
-
     fun deletePlaylist(id: String) {
         val updated = playlists.filterNot { it.id == id }
         playlists = updated
@@ -1108,6 +1857,7 @@ fun JoeMainScreen() {
     fun selectActivePlaylist(id: String) {
         activePlaylistId = id
         JoePlaylistStorage.setActivePlaylistId(context, id)
+        showQrUploadScreen = false
         selectedCategory = "Tümü"
         categorySearchQuery = ""
         coroutineScope.launch {
@@ -1147,6 +1897,35 @@ fun JoeMainScreen() {
                 }
             }
         )
+        return
+    }
+
+    if (showQrUploadScreen) {
+        QrRemoteUploadScreen(
+            hasExistingPlaylists = playlists.isNotEmpty(),
+            onBackToApp = { showQrUploadScreen = false },
+            onManualAddClick = { showAddPlaylistDialog = true }
+        )
+        if (showAddPlaylistDialog) {
+            AddPlaylistDialog(
+                onDismiss = { showAddPlaylistDialog = false },
+                onSave = { name, type, url, user, pass ->
+                    addPlaylist(
+                        JoePlaylist(
+                            id = UUID.randomUUID().toString(),
+                            name = name.trim(),
+                            type = type,
+                            serverUrl = url.trim(),
+                            username = user.trim(),
+                            password = pass.trim(),
+                            lastUpdated = nowFormatted()
+                        ),
+                        switchToLive = true
+                    )
+                    showAddPlaylistDialog = false
+                }
+            )
+        }
         return
     }
 
@@ -1250,7 +2029,7 @@ fun JoeMainScreen() {
                             playlistName = activePlaylist?.name,
                             sectionTitle = "Canlı TV",
                             isRefreshing = isRefreshing,
-                            onGoToPlaylists = { selectedTab = JoeTab.PLAYLISTS },
+                            onGoToPlaylists = { showQrUploadScreen = true },
                             onRefreshActive = { activePlaylist?.let { refreshPlaylist(it) } }
                         )
                     } else {
@@ -1267,7 +2046,7 @@ fun JoeMainScreen() {
                             playlistName = activePlaylist?.name,
                             sectionTitle = "Filmler",
                             isRefreshing = isRefreshing,
-                            onGoToPlaylists = { selectedTab = JoeTab.PLAYLISTS },
+                            onGoToPlaylists = { showQrUploadScreen = true },
                             onRefreshActive = { activePlaylist?.let { refreshPlaylist(it) } }
                         )
                     } else {
@@ -1285,7 +2064,7 @@ fun JoeMainScreen() {
                             playlistName = activePlaylist?.name,
                             sectionTitle = "Diziler",
                             isRefreshing = isRefreshing,
-                            onGoToPlaylists = { selectedTab = JoeTab.PLAYLISTS },
+                            onGoToPlaylists = { showQrUploadScreen = true },
                             onRefreshActive = { activePlaylist?.let { refreshPlaylist(it) } }
                         )
                     } else {
@@ -1327,6 +2106,7 @@ fun JoeMainScreen() {
                         playlists = playlists,
                         activePlaylistId = activePlaylist?.id,
                         isRefreshing = isRefreshing,
+                        onOpenQrScreen = { showQrUploadScreen = true },
                         onOpenAddDialog = { showAddPlaylistDialog = true },
                         onSelectPlaylist = { selectActivePlaylist(it) },
                         onRefreshPlaylist = { id ->
@@ -1351,7 +2131,8 @@ fun JoeMainScreen() {
                             username = user.trim(),
                             password = pass.trim(),
                             lastUpdated = nowFormatted()
-                        )
+                        ),
+                        switchToLive = true
                     )
                     showAddPlaylistDialog = false
                 }
@@ -1384,6 +2165,140 @@ fun JoeMainScreen() {
                     }
                 }
             )
+        }
+    }
+}
+
+@Composable
+private fun QrRemoteUploadScreen(
+    hasExistingPlaylists: Boolean,
+    onBackToApp: () -> Unit,
+    onManualAddClick: () -> Unit
+) {
+    val context = LocalContext.current
+    var localIp by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        localIp = withContext(Dispatchers.IO) {
+            JoeLocalIpHelper.detectLocalIp(context)
+        }
+    }
+
+    val uploadUrl = localIp?.let { "http://$it:8765" }
+    val qrBitmap by remember(uploadUrl) {
+        mutableStateOf(uploadUrl?.let { JoeOfflineQrGenerator.generateBitmap(it, 420) })
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(JoeColors.BackgroundDark)
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "QR ile Liste Yükle",
+                color = JoeColors.TextPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
+            )
+            if (hasExistingPlaylists) {
+                TextButton(onClick = onBackToApp) {
+                    Text("Uygulamaya Geç", color = JoeColors.RedBright, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(JoeColors.CardDark)
+                .border(1.dp, JoeColors.RedMuted, RoundedCornerShape(16.dp))
+                .padding(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (qrBitmap != null && uploadUrl != null) {
+                Box(
+                    modifier = Modifier
+                        .size(220.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White)
+                        .padding(10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        bitmap = qrBitmap!!.asImageBitmap(),
+                        contentDescription = "QR Kod",
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                Text(
+                    text = uploadUrl,
+                    color = JoeColors.RedBright,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Text(
+                    text = "Telefon veya tabletini bu cihazla aynı Wi-Fi ağına bağla, kamerayla QR kodu okut ve açılan sayfadan Xtream bilgilerini veya .m3u / .m3u8 dosyanı gönder.",
+                    color = JoeColors.TextSecondary,
+                    fontSize = 13.sp
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.WifiOff,
+                    contentDescription = null,
+                    tint = JoeColors.LiveBadge,
+                    modifier = Modifier.size(44.dp)
+                )
+                Text(
+                    text = "Yerel Wi-Fi Adresi Bulunamadı",
+                    color = JoeColors.TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+                Text(
+                    text = "QR ile telefon/tabletten yükleme yapmak için cihazın Wi-Fi ağına bağlı olduğundan emin ol.",
+                    color = JoeColors.TextSecondary,
+                    fontSize = 13.sp
+                )
+            }
+
+            Button(
+                onClick = {
+                    localIp = JoeLocalIpHelper.detectLocalIp(context)
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = JoeColors.RedPrimary,
+                    contentColor = JoeColors.TextPrimary
+                ),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(imageVector = Icons.Rounded.Refresh, contentDescription = null)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Wi-Fi QR Kodunu Yenile", fontWeight = FontWeight.Bold)
+            }
+
+            OutlinedButton(
+                onClick = onManualAddClick,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(imageVector = Icons.Rounded.Add, contentDescription = null, tint = JoeColors.RedBright)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Bu Cihazdan Elle Ekle", color = JoeColors.TextPrimary)
+            }
         }
     }
 }
@@ -3593,7 +4508,7 @@ private fun EmptyMediaState(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Icon(
-                imageVector = if (hasPlaylist) Icons.Rounded.Sync else Icons.Rounded.PlaylistAdd,
+                imageVector = if (hasPlaylist) Icons.Rounded.Sync else Icons.Rounded.QrCode2,
                 contentDescription = null,
                 tint = JoeColors.RedBright,
                 modifier = Modifier.size(44.dp)
@@ -3608,7 +4523,7 @@ private fun EmptyMediaState(
                 text = if (hasPlaylist) {
                     "\"${playlistName ?: ""}\" listesi seçili. Sunucudan içerikleri çekmek için Listeyi Güncelle düğmesine dokun."
                 } else {
-                    "$sectionTitle bölümünü kullanmak için Listeler sekmesinden Xtream Codes, M3U/M3U8 veya GitHub bağlantını ekle."
+                    "$sectionTitle bölümünü kullanmak için QR kod ile telefon/tabletten Xtream veya M3U8 dosyanı gönder."
                 },
                 color = JoeColors.TextSecondary,
                 fontSize = 13.sp
@@ -3624,7 +4539,7 @@ private fun EmptyMediaState(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(
-                    imageVector = if (hasPlaylist) Icons.Rounded.Refresh else Icons.Rounded.PlaylistPlay,
+                    imageVector = if (hasPlaylist) Icons.Rounded.Refresh else Icons.Rounded.QrCode2,
                     contentDescription = null
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -3632,7 +4547,7 @@ private fun EmptyMediaState(
                     text = when {
                         isRefreshing -> "Güncelleniyor..."
                         hasPlaylist -> "Listeyi Güncelle"
-                        else -> "Listeler Bölümüne Git"
+                        else -> "QR Kod Ekranını Aç"
                     },
                     fontWeight = FontWeight.Bold
                 )
@@ -3848,6 +4763,7 @@ private fun PlaylistManagementSection(
     playlists: List<JoePlaylist>,
     activePlaylistId: String?,
     isRefreshing: Boolean,
+    onOpenQrScreen: () -> Unit,
     onOpenAddDialog: () -> Unit,
     onSelectPlaylist: (String) -> Unit,
     onRefreshPlaylist: (String) -> Unit,
@@ -3859,36 +4775,39 @@ private fun PlaylistManagementSection(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Listelerim",
-                        color = JoeColors.TextPrimary,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Xtream Codes • M3U/M3U8 • GitHub",
-                        color = JoeColors.TextSecondary,
-                        fontSize = 12.sp
-                    )
-                }
-
-                Button(
-                    onClick = onOpenAddDialog,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = JoeColors.RedPrimary,
-                        contentColor = JoeColors.TextPrimary
-                    ),
-                    shape = RoundedCornerShape(10.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Listelerim",
+                    color = JoeColors.TextPrimary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(imageVector = Icons.Rounded.Add, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Liste Ekle", fontWeight = FontWeight.Bold)
+                    Button(
+                        onClick = onOpenQrScreen,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = JoeColors.RedPrimary,
+                            contentColor = JoeColors.TextPrimary
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(imageVector = Icons.Rounded.QrCode2, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("QR ile Gönder", fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+
+                    OutlinedButton(
+                        onClick = onOpenAddDialog,
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(imageVector = Icons.Rounded.Add, contentDescription = null, tint = JoeColors.RedBright)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Elle Ekle", color = JoeColors.TextPrimary, maxLines = 1)
+                    }
                 }
             }
         }
@@ -3911,7 +4830,7 @@ private fun PlaylistManagementSection(
                             fontSize = 15.sp
                         )
                         Text(
-                            text = "Yeni liste eklediğinde bilgilerin cihaz hafızasına kaydedilir; tekrar giriş yapmadan güncelleyebilir veya silebilirsin.",
+                            text = "QR ile Gönder düğmesine basıp telefon veya tabletten Xtream bilgilerini ya da .m3u / .m3u8 dosyanı gönderebilirsin.",
                             color = JoeColors.TextSecondary,
                             fontSize = 13.sp
                         )
