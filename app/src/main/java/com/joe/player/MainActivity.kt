@@ -76,6 +76,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -108,7 +109,7 @@ object JoeColors {
 }
 
 object JoeImageCache {
-    private val cache = object : LruCache<String, ImageBitmap>(120) {}
+    private val cache = object : LruCache<String, ImageBitmap>(64) {}
 
     suspend fun load(urlString: String): ImageBitmap? {
         if (urlString.isBlank()) return null
@@ -116,14 +117,15 @@ object JoeImageCache {
         return withContext(Dispatchers.IO) {
             try {
                 val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8000
-                    readTimeout = 8000
+                    connectTimeout = 6000
+                    readTimeout = 6000
                     instanceFollowRedirects = true
                     setRequestProperty("User-Agent", "JOE-Player/1.0")
                 }
                 if (conn.responseCode in 200..299) {
                     val options = BitmapFactory.Options().apply {
                         inPreferredConfig = Bitmap.Config.RGB_565
+                        inSampleSize = 2
                     }
                     val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it, null, options) }
                     val img = bmp?.asImageBitmap()
@@ -154,11 +156,7 @@ fun JoeNetworkPoster(
     }
 
     Box(
-        modifier = modifier.background(
-            Brush.verticalGradient(
-                listOf(JoeColors.RedMuted, JoeColors.SurfaceDark)
-            )
-        ),
+        modifier = modifier.background(JoeColors.SurfaceDark),
         contentAlignment = Alignment.Center
     ) {
         if (imageBitmap != null) {
@@ -173,7 +171,7 @@ fun JoeNetworkPoster(
                 imageVector = fallbackIcon,
                 contentDescription = null,
                 tint = JoeColors.RedBright,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier.size(36.dp)
             )
         }
     }
@@ -322,7 +320,7 @@ object JoeBrowserStorage {
 
     fun saveHistory(context: Context, history: List<BrowserHistoryEntry>) {
         val arr = JSONArray()
-        history.take(80).forEach { entry ->
+        history.take(60).forEach { entry ->
             arr.put(
                 JSONObject().apply {
                     put("title", entry.title)
@@ -963,15 +961,20 @@ fun JoeMainScreen() {
         }
     }
 
-    val allTabCategories by remember(allItems, selectedTab) {
-        derivedStateOf {
+    var allTabCategories by remember { mutableStateOf<List<String>>(emptyList()) }
+    var liveChannels by remember { mutableStateOf<List<JoeChannelItem>>(emptyList()) }
+    var movieItems by remember { mutableStateOf<List<JoeChannelItem>>(emptyList()) }
+    var seriesItems by remember { mutableStateOf<List<JoeChannelItem>>(emptyList()) }
+
+    LaunchedEffect(allItems, selectedTab, selectedCategory, categorySearchQuery) {
+        withContext(Dispatchers.Default) {
             val targetCat = when (selectedTab) {
                 JoeTab.LIVE -> MediaCategory.LIVE
                 JoeTab.MOVIES -> MediaCategory.MOVIE
                 JoeTab.SERIES -> MediaCategory.SERIES
                 JoeTab.BROWSER, JoeTab.PLAYLISTS -> null
             }
-            if (targetCat == null) {
+            val cats = if (targetCat == null) {
                 emptyList()
             } else {
                 val groups = allItems.asSequence()
@@ -981,6 +984,28 @@ fun JoeMainScreen() {
                     .distinct()
                     .toList()
                 listOf("Tümü") + groups
+            }
+            val filteredLive = if (selectedTab == JoeTab.LIVE) {
+                filterTabItems(allItems, MediaCategory.LIVE, selectedCategory, categorySearchQuery)
+            } else {
+                emptyList()
+            }
+            val filteredMovies = if (selectedTab == JoeTab.MOVIES) {
+                filterTabItems(allItems, MediaCategory.MOVIE, selectedCategory, categorySearchQuery)
+            } else {
+                emptyList()
+            }
+            val filteredSeries = if (selectedTab == JoeTab.SERIES) {
+                filterTabItems(allItems, MediaCategory.SERIES, selectedCategory, categorySearchQuery)
+            } else {
+                emptyList()
+            }
+
+            withContext(Dispatchers.Main) {
+                allTabCategories = cats
+                if (selectedTab == JoeTab.LIVE) liveChannels = filteredLive
+                if (selectedTab == JoeTab.MOVIES) movieItems = filteredMovies
+                if (selectedTab == JoeTab.SERIES) seriesItems = filteredSeries
             }
         }
     }
@@ -996,24 +1021,6 @@ fun JoeMainScreen() {
                 }
                 if (matched.isEmpty()) listOf("Tümü") else matched
             }
-        }
-    }
-
-    val liveChannels by remember(allItems, selectedCategory, categorySearchQuery) {
-        derivedStateOf {
-            filterTabItems(allItems, MediaCategory.LIVE, selectedCategory, categorySearchQuery)
-        }
-    }
-
-    val movieItems by remember(allItems, selectedCategory, categorySearchQuery) {
-        derivedStateOf {
-            filterTabItems(allItems, MediaCategory.MOVIE, selectedCategory, categorySearchQuery)
-        }
-    }
-
-    val seriesItems by remember(allItems, selectedCategory, categorySearchQuery) {
-        derivedStateOf {
-            filterTabItems(allItems, MediaCategory.SERIES, selectedCategory, categorySearchQuery)
         }
     }
 
@@ -1175,21 +1182,14 @@ fun JoeMainScreen() {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(if (hideChromeForBrowserFullscreen) PaddingValues(0.dp) else innerPadding)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            JoeColors.SurfaceDark,
-                            JoeColors.BackgroundDark
-                        )
-                    )
-                )
+                .background(JoeColors.BackgroundDark)
         ) {
             if (!hideChromeForBrowserFullscreen) {
                 statusMessage?.let { msg ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(JoeColors.RedMuted.copy(alpha = 0.85f))
+                            .background(JoeColors.RedMuted)
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -1454,7 +1454,7 @@ private fun JoeLiteBrowserSection(
         val cleanTitle = title.trim().ifBlank { url }
         val filtered = history.filterNot { it.url == url }
         val updated = (listOf(BrowserHistoryEntry(title = cleanTitle, url = url, visitedAt = stamp)) + filtered)
-            .take(80)
+            .take(60)
         history = updated
         JoeBrowserStorage.saveHistory(context, updated)
     }
@@ -2739,6 +2739,18 @@ fun JoeVideoPlayerScreen(
     val trackOptions = listOf("TR Dublaj", "TR Altyazı", "EN Altyazı", "Orijinal")
     val qualityOptions = listOf("Oto", "720p", "1080p")
 
+    val lowEndLoadControl = remember {
+        DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 6_000,
+                /* maxBufferMs = */ 18_000,
+                /* bufferForPlaybackMs = */ 900,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_800
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+    }
+
     val exoPlayer = remember(session.refererUrl, session.userAgent, session.cookieHeader) {
         val headers = mutableMapOf<String, String>()
         if (session.refererUrl.isNotBlank()) {
@@ -2761,8 +2773,8 @@ fun JoeVideoPlayerScreen(
         val dataSourceFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(effectiveUa)
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15000)
-            .setReadTimeoutMs(20000)
+            .setConnectTimeoutMs(12000)
+            .setReadTimeoutMs(15000)
             .apply {
                 if (headers.isNotEmpty()) {
                     setDefaultRequestProperties(headers)
@@ -2771,6 +2783,7 @@ fun JoeVideoPlayerScreen(
 
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setLoadControl(lowEndLoadControl)
             .build()
             .apply {
                 playWhenReady = true
@@ -2789,14 +2802,12 @@ fun JoeVideoPlayerScreen(
         }
     }
 
-    LaunchedEffect(exoPlayer, isSeeking) {
-        while (true) {
-            if (!isSeeking) {
-                currentPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-                val rawDur = exoPlayer.duration
-                durationMs = if (rawDur != C.TIME_UNSET && rawDur > 0L) rawDur else 0L
-            }
-            delay(500L)
+    LaunchedEffect(exoPlayer, isSeeking, isOverlayVisible, isPlaying) {
+        while (!isSeeking && isOverlayVisible && isPlaying) {
+            currentPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            val rawDur = exoPlayer.duration
+            durationMs = if (rawDur != C.TIME_UNSET && rawDur > 0L) rawDur else 0L
+            delay(750L)
         }
     }
 
@@ -2848,6 +2859,8 @@ fun JoeVideoPlayerScreen(
         isBuffering = true
         currentPosMs = 0L
         durationMs = 0L
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
         exoPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
         exoPlayer.playbackParameters = PlaybackParameters(speedOptions[playbackSpeedIndex].first)
         exoPlayer.prepare()
@@ -2997,7 +3010,7 @@ fun JoeVideoPlayerScreen(
                     .align(Alignment.Center)
                     .padding(24.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(JoeColors.CardDark.copy(alpha = 0.96f))
+                    .background(JoeColors.CardDark)
                     .border(1.dp, JoeColors.RedBright, RoundedCornerShape(14.dp))
                     .padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -3019,6 +3032,8 @@ fun JoeVideoPlayerScreen(
                         onClick = {
                             playerError = null
                             isBuffering = true
+                            exoPlayer.stop()
+                            exoPlayer.clearMediaItems()
                             exoPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
                             exoPlayer.prepare()
                             exoPlayer.playWhenReady = true
@@ -3408,7 +3423,7 @@ fun JoeVideoPlayerScreen(
                 state = channelListState,
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
-                    .background(JoeColors.SurfaceDark.copy(alpha = 0.96f))
+                    .background(JoeColors.SurfaceDark)
                     .border(1.dp, JoeColors.RedBright.copy(alpha = 0.6f), RoundedCornerShape(12.dp)),
                 contentPadding = PaddingValues(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -3462,11 +3477,7 @@ private fun JoeTopBar(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(JoeColors.RedBright, JoeColors.RedMuted)
-                        )
-                    )
+                    .background(JoeColors.RedPrimary)
                     .border(1.dp, JoeColors.RedBright.copy(alpha = 0.6f), RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {
