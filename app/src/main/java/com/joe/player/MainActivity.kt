@@ -1848,12 +1848,47 @@ object JoePlaylistFetcher {
     }
 }
 
+object JoePlaybackRegistry {
+    private val players = java.util.Collections.synchronizedSet(mutableSetOf<Player>())
+
+    fun register(player: Player) {
+        players.add(player)
+    }
+
+    fun unregister(player: Player) {
+        players.remove(player)
+    }
+
+    fun stopAll() {
+        synchronized(players) {
+            players.toList().forEach { player ->
+                runCatching {
+                    player.playWhenReady = false
+                    player.pause()
+                    player.stop()
+                    player.clearMediaItems()
+                }
+            }
+        }
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             JoeMainScreen()
         }
+    }
+
+    override fun onStop() {
+        JoePlaybackRegistry.stopAll()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        JoePlaybackRegistry.stopAll()
+        super.onDestroy()
     }
 }
 
@@ -2107,6 +2142,7 @@ fun JoeMainScreen() {
             returnToBrowserOnClose: Boolean = false
         ) {
             if (url.isNotBlank()) {
+                JoePlaybackRegistry.stopAll()
                 isBrowserFullscreen = false
                 playbackSession = JoePlaybackSession(
                     channel = item,
@@ -2169,6 +2205,7 @@ fun JoeMainScreen() {
                     }
                 },
                 onClosePlayer = {
+                    JoePlaybackRegistry.stopAll()
                     val shouldReturnBrowser = session.returnToBrowserOnClose
                     playbackSession = null
                     if (shouldReturnBrowser) {
@@ -2373,6 +2410,7 @@ fun JoeMainScreen() {
                         items = filteredItems,
                         previewItem = previewItem,
                         onSelectTab = {
+                            JoePlaybackRegistry.stopAll()
                             selectedTab = it
                             selectedCategory = "Tümü"
                             searchQuery = ""
@@ -2402,7 +2440,10 @@ fun JoeMainScreen() {
                                 detailTarget = item
                             }
                         },
-                        onGoToPlaylists = { showQrUploadScreen = true }
+                        onGoToPlaylists = {
+                            JoePlaybackRegistry.stopAll()
+                            showQrUploadScreen = true
+                        }
                     )
                 }
             }
@@ -2644,6 +2685,7 @@ private fun TvFourColumnGuideLayout(
             .apply {
                 playWhenReady = true
                 volume = 0.25f
+                JoePlaybackRegistry.register(this)
             }
     }
 
@@ -2656,13 +2698,18 @@ private fun TvFourColumnGuideLayout(
             miniPlayer.prepare()
             miniPlayer.playWhenReady = true
         } else {
+            miniPlayer.playWhenReady = false
             miniPlayer.stop()
             miniPlayer.clearMediaItems()
         }
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(miniPlayer) {
         onDispose {
+            JoePlaybackRegistry.unregister(miniPlayer)
+            miniPlayer.playWhenReady = false
+            miniPlayer.stop()
+            miniPlayer.clearMediaItems()
             miniPlayer.release()
         }
     }
@@ -4508,7 +4555,18 @@ fun JoeVideoPlayerScreen(
             .build()
             .apply {
                 playWhenReady = true
+                JoePlaybackRegistry.register(this)
             }
+    }
+
+    fun releasePlayerNow() {
+        runCatching {
+            exoPlayer.playWhenReady = false
+            exoPlayer.pause()
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
+        }
+        JoePlaybackRegistry.unregister(exoPlayer)
     }
 
     fun formatDuration(ms: Long): String {
@@ -4537,6 +4595,7 @@ fun JoeVideoPlayerScreen(
     }
 
     fun exitFullScreenAndClose() {
+        releasePlayerNow()
         activity?.let { act ->
             act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             WindowCompat.setDecorFitsSystemWindows(act.window, true)
@@ -4682,6 +4741,8 @@ fun JoeVideoPlayerScreen(
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            releasePlayerNow()
+            exoPlayer.release()
             activity?.let { act ->
                 act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 WindowCompat.setDecorFitsSystemWindows(act.window, true)
@@ -4689,7 +4750,6 @@ fun JoeVideoPlayerScreen(
                     WindowInsetsCompat.Type.systemBars()
                 )
             }
-            exoPlayer.release()
         }
     }
 
