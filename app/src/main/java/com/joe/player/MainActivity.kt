@@ -4500,6 +4500,7 @@ fun JoeVideoPlayerScreen(
 
     val primaryButtonFocus = remember { FocusRequester() }
     val retryButtonFocus = remember { FocusRequester() }
+    val firstChannelFocus = remember { FocusRequester() }
     val rootFocus = remember { FocusRequester() }
     val channelListState = rememberLazyListState()
 
@@ -4625,6 +4626,17 @@ fun JoeVideoPlayerScreen(
         }
     }
 
+    LaunchedEffect(showChannelDrawer, currentChannel.id, channels.size) {
+        if (showChannelDrawer && channels.isNotEmpty()) {
+            val targetIndex = channels.indexOfFirst { it.id == currentChannel.id }
+            if (targetIndex >= 0) {
+                channelListState.scrollToItem((targetIndex - 2).coerceAtLeast(0))
+            }
+            delay(80L)
+            runCatching { firstChannelFocus.requestFocus() }
+        }
+    }
+
     LaunchedEffect(playerError) {
         if (playerError != null) {
             delay(60L)
@@ -4638,15 +4650,6 @@ fun JoeVideoPlayerScreen(
             val rawDur = exoPlayer.duration
             durationMs = if (rawDur != C.TIME_UNSET && rawDur > 0L) rawDur else 0L
             delay(750L)
-        }
-    }
-
-    LaunchedEffect(showChannelDrawer, currentChannel.id, channels.size) {
-        if (showChannelDrawer && channels.isNotEmpty()) {
-            val targetIndex = channels.indexOfFirst { it.id == currentChannel.id }
-            if (targetIndex >= 0) {
-                channelListState.scrollToItem((targetIndex - 2).coerceAtLeast(0))
-            }
         }
     }
 
@@ -5102,6 +5105,7 @@ fun JoeVideoPlayerScreen(
                                 TvPlayerActionButton(
                                     icon = Icons.Rounded.QueueMusic,
                                     label = "Kanallar",
+                                    isPrimary = showChannelDrawer,
                                     onClick = {
                                         interactionTick++
                                         showChannelDrawer = !showChannelDrawer
@@ -5174,25 +5178,36 @@ fun JoeVideoPlayerScreen(
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = 28.dp, top = 76.dp, bottom = 96.dp)
-                .width(300.dp)
+                .padding(start = 24.dp, top = 64.dp, bottom = 84.dp)
+                .width(320.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(pal.surface.copy(alpha = 0.96f))
+                    .background(pal.surface.copy(alpha = 0.98f))
                     .border(2.dp, pal.accentBright, RoundedCornerShape(14.dp))
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "KANAL LİSTESİ (${channels.size})",
-                    color = pal.accentBright,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 6.dp)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "KANAL LİSTESİ (${channels.size})",
+                        color = pal.accentBright,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 6.dp)
+                    )
+                    Text(
+                        text = "GERİ: Kapat",
+                        color = pal.textSecondary,
+                        fontSize = 11.sp
+                    )
+                }
                 LazyColumn(
                     state = channelListState,
                     modifier = Modifier.fillMaxSize(),
@@ -5205,6 +5220,9 @@ fun JoeVideoPlayerScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .then(
+                                    if (idx == 0) Modifier.focusRequester(firstChannelFocus) else Modifier
+                                )
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(
                                     when {
