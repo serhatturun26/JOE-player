@@ -31,14 +31,17 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -53,6 +56,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -111,9 +115,9 @@ enum class JoeAccentTheme(
     val primary: Color,
     val bright: Color
 ) {
+    AMBER("Kehribar", Color(0xFFD97706), Color(0xFFFBBF24)),
     OCEAN("Okyanus", Color(0xFF0284C7), Color(0xFF38BDF8)),
-    EMERALD("Zümrüt", Color(0xFF059669), Color(0xFF34D399)),
-    AMBER("Kehribar", Color(0xFFD97706), Color(0xFFFBBF24))
+    EMERALD("Zümrüt", Color(0xFF059669), Color(0xFF34D399))
 }
 
 data class JoeUiPalette(
@@ -129,14 +133,14 @@ data class JoeUiPalette(
 )
 
 object JoeColors {
-    val BackgroundDark = Color(0xFF131D24)
-    val SurfaceDark = Color(0xFF0D1419)
-    val CardDark = Color(0xFF1B2933)
-    val RedPrimary = Color(0xFF0284C7)
-    val RedBright = Color(0xFF38BDF8)
-    val RedMuted = Color(0xFF2B3F4E)
-    val TextPrimary = Color(0xFFF4F7F9)
-    val TextSecondary = Color(0xFF9BB0BE)
+    val BackgroundDark = Color(0xFF121820)
+    val SurfaceDark = Color(0xFF0B0F14)
+    val CardDark = Color(0xFF1A222D)
+    val RedPrimary = Color(0xFFD97706)
+    val RedBright = Color(0xFFFBBF24)
+    val RedMuted = Color(0xFF2B3748)
+    val TextPrimary = Color(0xFFF8FAFC)
+    val TextSecondary = Color(0xFF94A3B8)
     val LiveBadge = Color(0xFFEF4444)
 
     fun palette(theme: JoeAccentTheme): JoeUiPalette = JoeUiPalette(
@@ -152,7 +156,40 @@ object JoeColors {
     )
 }
 
-val LocalJoePalette = compositionLocalOf { JoeColors.palette(JoeAccentTheme.OCEAN) }
+val LocalJoePalette = compositionLocalOf { JoeColors.palette(JoeAccentTheme.AMBER) }
+
+@Composable
+fun Modifier.tvFocusableCard(
+    onClick: () -> Unit,
+    shape: RoundedCornerShape = RoundedCornerShape(10.dp),
+    baseColor: Color? = null,
+    selectedColor: Color? = null
+): Modifier {
+    val pal = LocalJoePalette.current
+    var focused by remember { mutableStateOf(false) }
+    val bg = when {
+        focused -> pal.accentPrimary.copy(alpha = 0.35f)
+        selectedColor != null -> selectedColor
+        baseColor != null -> baseColor
+        else -> pal.card
+    }
+    val borderColor = when {
+        focused -> pal.accentBright
+        selectedColor != null -> pal.accentPrimary.copy(alpha = 0.75f)
+        else -> pal.borderMuted.copy(alpha = 0.55f)
+    }
+    return this
+        .clip(shape)
+        .background(bg)
+        .border(
+            width = if (focused) 2.dp else 1.dp,
+            color = borderColor,
+            shape = shape
+        )
+        .onFocusChanged { focused = it.isFocused }
+        .focusable()
+        .clickable(onClick = onClick)
+}
 
 object JoeUiPrefs {
     private const val PREFS_NAME = "joe_ui_prefs"
@@ -161,9 +198,9 @@ object JoeUiPrefs {
 
     fun loadTheme(context: Context): JoeAccentTheme {
         val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_THEME, JoeAccentTheme.OCEAN.name)
+            .getString(KEY_THEME, JoeAccentTheme.AMBER.name)
         return runCatching { JoeAccentTheme.valueOf(raw.orEmpty()) }
-            .getOrDefault(JoeAccentTheme.OCEAN)
+            .getOrDefault(JoeAccentTheme.AMBER)
     }
 
     fun saveTheme(context: Context, theme: JoeAccentTheme) {
@@ -930,18 +967,18 @@ class JoeRemoteUploadServer(
             * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, Roboto, sans-serif; }
             body { margin: 0; background: #152228; color: #f1f5f7; padding: 18px; }
             .box { max-width: 480px; margin: 0 auto; background: #263b45; border-radius: 16px; padding: 20px; border: 1px solid #334e5c; }
-            h2 { margin: 0 0 6px; color: #29b6f6; }
+            h2 { margin: 0 0 6px; color: #fbbf24; }
             p.sub { margin: 0 0 16px; color: #9eb3bd; font-size: 13px; }
             .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
             .tab { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid #334e5c; background: #1d2e36; color: #9eb3bd; font-weight: 700; cursor: pointer; }
-            .tab.active { background: #0088cc; color: #fff; border-color: #29b6f6; }
+            .tab.active { background: #d97706; color: #fff; border-color: #fbbf24; }
             label { display: block; font-size: 12px; color: #9eb3bd; margin: 10px 0 5px; }
             input[type="text"], input[type="password"], input[type="file"] {
               width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid #334e5c;
               background: #1d2e36; color: #f1f5f7; font-size: 14px;
             }
             .btn { width: 100%; margin-top: 18px; padding: 13px; border: none; border-radius: 12px;
-              background: #0088cc; color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; }
+              background: #d97706; color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; }
             .hint { font-size: 11px; color: #9eb3bd; margin-top: 6px; }
             .hidden { display: none; }
           </style>
@@ -1001,7 +1038,7 @@ class JoeRemoteUploadServer(
     }
 
     private fun buildResultPageHtml(ok: Boolean, message: String): String {
-        val color = if (ok) "#29b6f6" else "#ef5350"
+        val color = if (ok) "#fbbf24" else "#ef5350"
         val title = if (ok) "Gönderildi" else "Uyarı"
         return """
         <!DOCTYPE html>
@@ -1014,7 +1051,7 @@ class JoeRemoteUploadServer(
             body { margin: 0; background: #152228; color: #f1f5f7; font-family: sans-serif; padding: 24px; }
             .card { max-width: 460px; margin: 0 auto; background: #263b45; padding: 22px; border-radius: 16px; border: 1px solid #334e5c; }
             h2 { color: $color; margin-top: 0; }
-            a { display: inline-block; margin-top: 16px; padding: 10px 16px; background: #0088cc; color: #fff; text-decoration: none; border-radius: 10px; font-weight: 700; }
+            a { display: inline-block; margin-top: 16px; padding: 10px 16px; background: #d97706; color: #fff; text-decoration: none; border-radius: 10px; font-weight: 700; }
           </style>
         </head>
         <body>
@@ -1087,9 +1124,10 @@ data class JoePlaybackSession(
 )
 
 enum class JoeTab(val label: String, val icon: ImageVector) {
+    SEARCH("Arama", Icons.Rounded.Search),
     LIVE("Canlı TV", Icons.Rounded.LiveTv),
-    MOVIES("Filmler", Icons.Rounded.Movie),
     SERIES("Diziler", Icons.Rounded.Tv),
+    MOVIES("Filmler", Icons.Rounded.Movie),
     BROWSER("Tarayıcı", Icons.Rounded.Language),
     PLAYLISTS("Listeler", Icons.Rounded.PlaylistPlay)
 }
@@ -1736,7 +1774,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun JoeAppTheme(
-    palette: JoeUiPalette = JoeColors.palette(JoeAccentTheme.OCEAN),
+    palette: JoeUiPalette = JoeColors.palette(JoeAccentTheme.AMBER),
     content: @Composable () -> Unit
 ) {
     val colorScheme = darkColorScheme(
@@ -1761,7 +1799,7 @@ fun JoeAppTheme(
 
 private fun filterTabItems(
     allItems: List<JoeChannelItem>,
-    targetCategory: MediaCategory,
+    targetCategory: MediaCategory?,
     selectedGroup: String,
     rawQuery: String
 ): List<JoeChannelItem> {
@@ -1770,19 +1808,20 @@ private fun filterTabItems(
         emptySet()
     } else {
         allItems.asSequence()
-            .filter { it.category == targetCategory && it.group.contains(q, ignoreCase = true) }
+            .filter { (targetCategory == null || it.category == targetCategory) && it.group.contains(q, ignoreCase = true) }
             .map { it.group }
             .toSet()
     }
 
     return allItems.filter { item ->
-        if (item.category != targetCategory) return@filter false
+        if (targetCategory != null && item.category != targetCategory) return@filter false
         val groupMatch = selectedGroup == "Tümü" || item.group.equals(selectedGroup, ignoreCase = true)
         val searchMatch = q.isEmpty() || item.group in matchedGroups || item.title.contains(q, ignoreCase = true)
         groupMatch && searchMatch
     }
 }
 
+@OptIn(UnstableApi::class)
 @Composable
 fun JoeMainScreen() {
     val context = LocalContext.current
@@ -1816,7 +1855,8 @@ fun JoeMainScreen() {
         var selectedTab by remember { mutableStateOf(JoeTab.LIVE) }
         var showQrUploadScreen by remember { mutableStateOf(playlists.isEmpty()) }
         var selectedCategory by remember { mutableStateOf("Tümü") }
-        var categorySearchQuery by remember { mutableStateOf("") }
+        var searchQuery by remember { mutableStateOf("") }
+        var previewItem by remember { mutableStateOf<JoeChannelItem?>(null) }
         var detailTarget by remember { mutableStateOf<JoeChannelItem?>(null) }
         var playbackSession by remember { mutableStateOf<JoePlaybackSession?>(null) }
         var showAddPlaylistDialog by remember { mutableStateOf(false) }
@@ -1844,7 +1884,7 @@ fun JoeMainScreen() {
                     if (activePlaylist?.id == playlist.id || activePlaylistId == playlist.id) {
                         allItems = fetchedItems
                         selectedCategory = "Tümü"
-                        categorySearchQuery = ""
+                        searchQuery = ""
                     }
                     statusMessage = "${fetchedItems.size} içerik hazır."
                     if (switchToLiveOnSuccess) {
@@ -1911,62 +1951,57 @@ fun JoeMainScreen() {
             }
         }
 
-        var allTabCategories by remember { mutableStateOf<List<String>>(emptyList()) }
-        var liveChannels by remember { mutableStateOf<List<JoeChannelItem>>(emptyList()) }
-        var movieItems by remember { mutableStateOf<List<JoeChannelItem>>(emptyList()) }
-        var seriesItems by remember { mutableStateOf<List<JoeChannelItem>>(emptyList()) }
+        var categoryList by remember { mutableStateOf<List<String>>(emptyList()) }
+        var filteredItems by remember { mutableStateOf<List<JoeChannelItem>>(emptyList()) }
+        var liveChannelsForDrawer by remember { mutableStateOf<List<JoeChannelItem>>(emptyList()) }
 
-        LaunchedEffect(allItems, selectedTab, selectedCategory, categorySearchQuery) {
+        LaunchedEffect(allItems, selectedTab, selectedCategory, searchQuery) {
             withContext(Dispatchers.Default) {
                 val targetCat = when (selectedTab) {
                     JoeTab.LIVE -> MediaCategory.LIVE
                     JoeTab.MOVIES -> MediaCategory.MOVIE
                     JoeTab.SERIES -> MediaCategory.SERIES
+                    JoeTab.SEARCH -> null
                     JoeTab.BROWSER, JoeTab.PLAYLISTS -> null
                 }
-                val cats = if (targetCat == null) {
+                val cats = if (selectedTab == JoeTab.BROWSER || selectedTab == JoeTab.PLAYLISTS) {
                     emptyList()
                 } else {
                     val groups = allItems.asSequence()
-                        .filter { it.category == targetCat }
+                        .filter { targetCat == null || it.category == targetCat }
                         .map { it.group }
                         .filter { it.isNotBlank() }
                         .distinct()
                         .toList()
                     listOf("Tümü") + groups
                 }
-                val filteredLive = if (selectedTab == JoeTab.LIVE) {
-                    filterTabItems(allItems, MediaCategory.LIVE, selectedCategory, categorySearchQuery)
-                } else {
+                val items = if (selectedTab == JoeTab.BROWSER || selectedTab == JoeTab.PLAYLISTS) {
                     emptyList()
-                }
-                val filteredMovies = if (selectedTab == JoeTab.MOVIES) {
-                    filterTabItems(allItems, MediaCategory.MOVIE, selectedCategory, categorySearchQuery)
                 } else {
-                    emptyList()
+                    filterTabItems(allItems, targetCat, selectedCategory, searchQuery)
                 }
-                val filteredSeries = if (selectedTab == JoeTab.SERIES) {
-                    filterTabItems(allItems, MediaCategory.SERIES, selectedCategory, categorySearchQuery)
-                } else {
-                    emptyList()
-                }
+                val liveList = allItems.filter { it.category == MediaCategory.LIVE }
 
                 withContext(Dispatchers.Main) {
-                    allTabCategories = cats
-                    if (selectedTab == JoeTab.LIVE) liveChannels = filteredLive
-                    if (selectedTab == JoeTab.MOVIES) movieItems = filteredMovies
-                    if (selectedTab == JoeTab.SERIES) seriesItems = filteredSeries
+                    categoryList = cats
+                    filteredItems = items
+                    liveChannelsForDrawer = liveList
+                    if (items.isNotEmpty() && (previewItem == null || previewItem !in items)) {
+                        previewItem = items.first()
+                    } else if (items.isEmpty()) {
+                        previewItem = null
+                    }
                 }
             }
         }
 
-        val filteredCategories by remember(allTabCategories, categorySearchQuery) {
+        val visibleCategories by remember(categoryList, searchQuery) {
             derivedStateOf {
-                val q = categorySearchQuery.trim()
+                val q = searchQuery.trim()
                 if (q.isEmpty()) {
-                    allTabCategories
+                    categoryList
                 } else {
-                    val matched = allTabCategories.filter {
+                    val matched = categoryList.filter {
                         it == "Tümü" || it.contains(q, ignoreCase = true)
                     }
                     if (matched.isEmpty()) listOf("Tümü") else matched
@@ -2016,7 +2051,7 @@ fun JoeMainScreen() {
             JoePlaylistStorage.setActivePlaylistId(context, id)
             showQrUploadScreen = false
             selectedCategory = "Tümü"
-            categorySearchQuery = ""
+            searchQuery = ""
             coroutineScope.launch {
                 val cached = JoePlaylistStorage.loadCachedItems(context, id)
                 allItems = cached
@@ -2029,7 +2064,7 @@ fun JoeMainScreen() {
         playbackSession?.let { session ->
             JoeVideoPlayerScreen(
                 session = session,
-                channels = liveChannels,
+                channels = liveChannelsForDrawer,
                 onSelectChannel = { newChannel -> startStream(newChannel, newChannel.streamUrl) },
                 onSelectEpisode = { targetIndex, baseSeries, epList ->
                     val ep = epList.getOrNull(targetIndex)
@@ -2088,15 +2123,171 @@ fun JoeMainScreen() {
 
         val hideChromeForBrowserFullscreen = selectedTab == JoeTab.BROWSER && isBrowserFullscreen
 
-        Scaffold(
-            containerColor = palette.background,
-            topBar = {
-                if (selectedTab != JoeTab.BROWSER && !hideChromeForBrowserFullscreen) {
-                    JoeTopBar(
-                        activePlaylistName = activePlaylist?.name,
-                        isRefreshing = isRefreshing,
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(palette.background)
+        ) {
+            if (!hideChromeForBrowserFullscreen) {
+                statusMessage?.let { msg ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(palette.card)
+                            .padding(horizontal = 14.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = msg,
+                            color = palette.accentBright,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Kapat",
+                            tint = palette.textSecondary,
+                            modifier = Modifier
+                                .size(15.dp)
+                                .clickable { statusMessage = null }
+                        )
+                    }
+                }
+
+                if (isRefreshing) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = palette.accentBright,
+                        trackColor = palette.card
+                    )
+                }
+            }
+
+            when {
+                selectedTab == JoeTab.BROWSER -> {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        if (!hideChromeForBrowserFullscreen) {
+                            TvLeftNavRail(
+                                selectedTab = selectedTab,
+                                activePlaylistName = activePlaylist?.name,
+                                accentTheme = accentTheme,
+                                compactList = compactList,
+                                isRefreshing = isRefreshing,
+                                onSelectTab = {
+                                    selectedTab = it
+                                    selectedCategory = "Tümü"
+                                    searchQuery = ""
+                                },
+                                onCycleTheme = {
+                                    val values = JoeAccentTheme.entries
+                                    val next = values[(values.indexOf(accentTheme) + 1) % values.size]
+                                    accentTheme = next
+                                    JoeUiPrefs.saveTheme(context, next)
+                                },
+                                onToggleCompact = {
+                                    val next = !compactList
+                                    compactList = next
+                                    JoeUiPrefs.saveCompactList(context, next)
+                                },
+                                onRefresh = {
+                                    activePlaylist?.let { refreshPlaylist(it) }
+                                }
+                            )
+                        }
+                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            JoeLiteBrowserSection(
+                                onFullscreenChanged = { fullscreen ->
+                                    isBrowserFullscreen = fullscreen
+                                },
+                                onPlayDetectedMedia = { mediaTitle, mediaUrl, pageUrl, ua, cookies ->
+                                    val webItem = JoeChannelItem(
+                                        id = "web_${mediaUrl.hashCode()}",
+                                        title = mediaTitle.ifBlank { "Web Yayını" },
+                                        subtitle = "Tarayıcı Akışı",
+                                        group = "Web",
+                                        streamUrl = mediaUrl,
+                                        category = MediaCategory.LIVE,
+                                        isLive = mediaUrl.contains(".m3u8", ignoreCase = true)
+                                    )
+                                    startStream(
+                                        item = webItem,
+                                        url = mediaUrl,
+                                        refererUrl = pageUrl,
+                                        userAgent = ua,
+                                        cookieHeader = cookies,
+                                        returnToBrowserOnClose = true
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+
+                selectedTab == JoeTab.PLAYLISTS -> {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        TvLeftNavRail(
+                            selectedTab = selectedTab,
+                            activePlaylistName = activePlaylist?.name,
+                            accentTheme = accentTheme,
+                            compactList = compactList,
+                            isRefreshing = isRefreshing,
+                            onSelectTab = {
+                                selectedTab = it
+                                selectedCategory = "Tümü"
+                                searchQuery = ""
+                            },
+                            onCycleTheme = {
+                                val values = JoeAccentTheme.entries
+                                val next = values[(values.indexOf(accentTheme) + 1) % values.size]
+                                accentTheme = next
+                                JoeUiPrefs.saveTheme(context, next)
+                            },
+                            onToggleCompact = {
+                                val next = !compactList
+                                compactList = next
+                                JoeUiPrefs.saveCompactList(context, next)
+                            },
+                            onRefresh = {
+                                activePlaylist?.let { refreshPlaylist(it) }
+                            }
+                        )
+                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            PlaylistManagementSection(
+                                playlists = playlists,
+                                activePlaylistId = activePlaylist?.id,
+                                isRefreshing = isRefreshing,
+                                onOpenQrScreen = { showQrUploadScreen = true },
+                                onOpenAddDialog = { showAddPlaylistDialog = true },
+                                onSelectPlaylist = { selectActivePlaylist(it) },
+                                onRefreshPlaylist = { id ->
+                                    playlists.find { it.id == id }?.let { refreshPlaylist(it) }
+                                },
+                                onDeletePlaylist = { deletePlaylist(it) }
+                            )
+                        }
+                    }
+                }
+
+                else -> {
+                    TvFourColumnGuideLayout(
+                        selectedTab = selectedTab,
+                        activePlaylist = activePlaylist,
                         accentTheme = accentTheme,
                         compactList = compactList,
+                        isRefreshing = isRefreshing,
+                        categories = visibleCategories,
+                        selectedCategory = selectedCategory,
+                        searchQuery = searchQuery,
+                        items = filteredItems,
+                        previewItem = previewItem,
+                        onSelectTab = {
+                            selectedTab = it
+                            selectedCategory = "Tümü"
+                            searchQuery = ""
+                        },
                         onCycleTheme = {
                             val values = JoeAccentTheme.entries
                             val next = values[(values.indexOf(accentTheme) + 1) % values.size]
@@ -2108,188 +2299,22 @@ fun JoeMainScreen() {
                             compactList = next
                             JoeUiPrefs.saveCompactList(context, next)
                         },
-                        onRefreshClick = {
+                        onRefresh = {
                             activePlaylist?.let { refreshPlaylist(it) }
-                        }
-                    )
-                }
-            },
-            bottomBar = {
-                if (!hideChromeForBrowserFullscreen) {
-                    JoeBottomBar(
-                        selectedTab = selectedTab,
-                        onSelectTab = {
-                            selectedTab = it
-                            selectedCategory = "Tümü"
-                            categorySearchQuery = ""
-                        }
-                    )
-                }
-            }
-        ) { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(if (hideChromeForBrowserFullscreen) PaddingValues(0.dp) else innerPadding)
-                    .background(palette.background)
-            ) {
-                if (!hideChromeForBrowserFullscreen) {
-                    statusMessage?.let { msg ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(palette.card)
-                                .padding(horizontal = 16.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = msg,
-                                color = palette.accentBright,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Kapat",
-                                tint = palette.textSecondary,
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .clickable { statusMessage = null }
-                            )
-                        }
-                    }
-
-                    if (isRefreshing) {
-                        LinearProgressIndicator(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = palette.accentBright,
-                            trackColor = palette.card
-                        )
-                    }
-
-                    if (selectedTab != JoeTab.PLAYLISTS &&
-                        selectedTab != JoeTab.BROWSER &&
-                        activePlaylist != null &&
-                        allTabCategories.size > 1
-                    ) {
-                        CategorySearchAndFilterSection(
-                            categories = filteredCategories,
-                            selectedCategory = selectedCategory,
-                            searchQuery = categorySearchQuery,
-                            totalCategoryCount = allTabCategories.size - 1,
-                            onSearchQueryChange = { query ->
-                                categorySearchQuery = query
-                                if (selectedCategory != "Tümü" && query.isNotBlank() &&
-                                    !selectedCategory.contains(query.trim(), ignoreCase = true)
-                                ) {
-                                    selectedCategory = "Tümü"
-                                }
-                            },
-                            onSelectCategory = { selectedCategory = it }
-                        )
-                    }
-                }
-
-                when (selectedTab) {
-                    JoeTab.LIVE -> {
-                        if (activePlaylist == null || liveChannels.isEmpty()) {
-                            EmptyMediaState(
-                                hasPlaylist = activePlaylist != null,
-                                playlistName = activePlaylist?.name,
-                                sectionTitle = "Canlı TV",
-                                isRefreshing = isRefreshing,
-                                onGoToPlaylists = { showQrUploadScreen = true },
-                                onRefreshActive = { activePlaylist?.let { refreshPlaylist(it) } }
-                            )
-                        } else {
-                            LiveContentSection(
-                                channels = liveChannels,
-                                compact = compactList,
-                                onChannelClick = { startStream(it, it.streamUrl) }
-                            )
-                        }
-                    }
-                    JoeTab.MOVIES -> {
-                        if (activePlaylist == null || movieItems.isEmpty()) {
-                            EmptyMediaState(
-                                hasPlaylist = activePlaylist != null,
-                                playlistName = activePlaylist?.name,
-                                sectionTitle = "Filmler",
-                                isRefreshing = isRefreshing,
-                                onGoToPlaylists = { showQrUploadScreen = true },
-                                onRefreshActive = { activePlaylist?.let { refreshPlaylist(it) } }
-                            )
-                        } else {
-                            MediaGridSection(
-                                title = "Filmler (${movieItems.size})",
-                                items = movieItems,
-                                compact = compactList,
-                                onItemClick = { detailTarget = it }
-                            )
-                        }
-                    }
-                    JoeTab.SERIES -> {
-                        if (activePlaylist == null || seriesItems.isEmpty()) {
-                            EmptyMediaState(
-                                hasPlaylist = activePlaylist != null,
-                                playlistName = activePlaylist?.name,
-                                sectionTitle = "Diziler",
-                                isRefreshing = isRefreshing,
-                                onGoToPlaylists = { showQrUploadScreen = true },
-                                onRefreshActive = { activePlaylist?.let { refreshPlaylist(it) } }
-                            )
-                        } else {
-                            MediaGridSection(
-                                title = "Diziler (${seriesItems.size})",
-                                items = seriesItems,
-                                compact = compactList,
-                                onItemClick = { detailTarget = it }
-                            )
-                        }
-                    }
-                    JoeTab.BROWSER -> {
-                        JoeLiteBrowserSection(
-                            onFullscreenChanged = { fullscreen ->
-                                isBrowserFullscreen = fullscreen
-                            },
-                            onPlayDetectedMedia = { mediaTitle, mediaUrl, pageUrl, ua, cookies ->
-                                val webItem = JoeChannelItem(
-                                    id = "web_${mediaUrl.hashCode()}",
-                                    title = mediaTitle.ifBlank { "Web Yayını" },
-                                    subtitle = "Tarayıcı Akışı",
-                                    group = "Web",
-                                    streamUrl = mediaUrl,
-                                    category = MediaCategory.LIVE,
-                                    isLive = mediaUrl.contains(".m3u8", ignoreCase = true)
-                                )
-                                startStream(
-                                    item = webItem,
-                                    url = mediaUrl,
-                                    refererUrl = pageUrl,
-                                    userAgent = ua,
-                                    cookieHeader = cookies,
-                                    returnToBrowserOnClose = true
-                                )
+                        },
+                        onSearchChange = { searchQuery = it },
+                        onSelectCategory = { selectedCategory = it },
+                        onFocusOrSelectItem = { item -> previewItem = item },
+                        onActivateItem = { item ->
+                            previewItem = item
+                            if (item.category == MediaCategory.LIVE) {
+                                startStream(item, item.streamUrl)
+                            } else {
+                                detailTarget = item
                             }
-                        )
-                    }
-                    JoeTab.PLAYLISTS -> {
-                        PlaylistManagementSection(
-                            playlists = playlists,
-                            activePlaylistId = activePlaylist?.id,
-                            isRefreshing = isRefreshing,
-                            onOpenQrScreen = { showQrUploadScreen = true },
-                            onOpenAddDialog = { showAddPlaylistDialog = true },
-                            onSelectPlaylist = { selectActivePlaylist(it) },
-                            onRefreshPlaylist = { id ->
-                                playlists.find { it.id == id }?.let { refreshPlaylist(it) }
-                            },
-                            onDeletePlaylist = { deletePlaylist(it) }
-                        )
-                    }
+                        },
+                        onGoToPlaylists = { showQrUploadScreen = true }
+                    )
                 }
             }
 
@@ -2340,6 +2365,546 @@ fun JoeMainScreen() {
                         }
                     }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvLeftNavRail(
+    selectedTab: JoeTab,
+    activePlaylistName: String?,
+    accentTheme: JoeAccentTheme,
+    compactList: Boolean,
+    isRefreshing: Boolean,
+    onSelectTab: (JoeTab) -> Unit,
+    onCycleTheme: () -> Unit,
+    onToggleCompact: () -> Unit,
+    onRefresh: () -> Unit
+) {
+    val pal = LocalJoePalette.current
+    Column(
+        modifier = Modifier
+            .width(156.dp)
+            .fillMaxHeight()
+            .background(pal.surface)
+            .border(1.dp, pal.borderMuted.copy(alpha = 0.45f))
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(pal.accentPrimary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "JOE",
+                        color = pal.textPrimary,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 11.sp
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "JOE TV",
+                        color = pal.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = activePlaylistName ?: "Liste yok",
+                        color = pal.textSecondary,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            HorizontalDivider(color = pal.borderMuted.copy(alpha = 0.5f))
+
+            JoeTab.entries.forEach { tab ->
+                val active = selectedTab == tab
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tvFocusableCard(
+                            onClick = { onSelectTab(tab) },
+                            shape = RoundedCornerShape(8.dp),
+                            baseColor = Color.Transparent,
+                            selectedColor = if (active) pal.accentPrimary.copy(alpha = 0.25f) else Color.Transparent
+                        )
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = null,
+                        tint = if (active) pal.accentBright else pal.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = tab.label,
+                        color = if (active) pal.textPrimary else pal.textSecondary,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            HorizontalDivider(color = pal.borderMuted.copy(alpha = 0.5f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .tvFocusableCard(onClick = onCycleTheme, shape = RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Palette,
+                        contentDescription = "Tema (${accentTheme.label})",
+                        tint = pal.accentBright,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .tvFocusableCard(onClick = onToggleCompact, shape = RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (compactList) Icons.Rounded.ViewAgenda else Icons.Rounded.ViewCompact,
+                        contentDescription = "Görünüm",
+                        tint = if (compactList) pal.accentBright else pal.textSecondary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .tvFocusableCard(onClick = { if (!isRefreshing) onRefresh() }, shape = RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Yenile",
+                        tint = if (isRefreshing) pal.textSecondary else pal.accentBright,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun TvFourColumnGuideLayout(
+    selectedTab: JoeTab,
+    activePlaylist: JoePlaylist?,
+    accentTheme: JoeAccentTheme,
+    compactList: Boolean,
+    isRefreshing: Boolean,
+    categories: List<String>,
+    selectedCategory: String,
+    searchQuery: String,
+    items: List<JoeChannelItem>,
+    previewItem: JoeChannelItem?,
+    onSelectTab: (JoeTab) -> Unit,
+    onCycleTheme: () -> Unit,
+    onToggleCompact: () -> Unit,
+    onRefresh: () -> Unit,
+    onSearchChange: (String) -> Unit,
+    onSelectCategory: (String) -> Unit,
+    onFocusOrSelectItem: (JoeChannelItem) -> Unit,
+    onActivateItem: (JoeChannelItem) -> Unit,
+    onGoToPlaylists: () -> Unit
+) {
+    val pal = LocalJoePalette.current
+    val context = LocalContext.current
+
+    val miniPlayer = remember {
+        val dataSourceFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent("JOE-Player/1.0")
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(8000)
+            .setReadTimeoutMs(10000)
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .build()
+            .apply {
+                playWhenReady = true
+                volume = 0.25f
+            }
+    }
+
+    LaunchedEffect(previewItem?.id, previewItem?.streamUrl) {
+        val item = previewItem
+        if (item != null && item.category == MediaCategory.LIVE && item.streamUrl.isNotBlank()) {
+            miniPlayer.stop()
+            miniPlayer.clearMediaItems()
+            miniPlayer.setMediaItem(MediaItem.fromUri(item.streamUrl))
+            miniPlayer.prepare()
+            miniPlayer.playWhenReady = true
+        } else {
+            miniPlayer.stop()
+            miniPlayer.clearMediaItems()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            miniPlayer.release()
+        }
+    }
+
+    Row(modifier = Modifier.fillMaxSize()) {
+        // Sütun 1: Sol Dikey Menü
+        TvLeftNavRail(
+            selectedTab = selectedTab,
+            activePlaylistName = activePlaylist?.name,
+            accentTheme = accentTheme,
+            compactList = compactList,
+            isRefreshing = isRefreshing,
+            onSelectTab = onSelectTab,
+            onCycleTheme = onCycleTheme,
+            onToggleCompact = onToggleCompact,
+            onRefresh = onRefresh
+        )
+
+        if (activePlaylist == null) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 420.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(pal.card)
+                        .border(1.dp, pal.borderMuted, RoundedCornerShape(14.dp))
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.QrCode2,
+                        contentDescription = null,
+                        tint = pal.accentBright,
+                        modifier = Modifier.size(40.dp)
+                    )
+                    Text(
+                        text = "Henüz Liste Eklenmedi",
+                        color = pal.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
+                    )
+                    Text(
+                        text = "TV'de QR kodu okutarak telefon veya tabletten Xtream bilgilerini ya da M3U8 dosyanı gönderebilirsin.",
+                        color = pal.textSecondary,
+                        fontSize = 13.sp
+                    )
+                    Button(
+                        onClick = onGoToPlaylists,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = pal.accentPrimary,
+                            contentColor = pal.textPrimary
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("QR Kod Ekranını Aç", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            return
+        }
+
+        // Sütun 2: Kategoriler
+        Column(
+            modifier = Modifier
+                .width(185.dp)
+                .fillMaxHeight()
+                .background(pal.background)
+                .border(1.dp, pal.borderMuted.copy(alpha = 0.35f))
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (selectedTab == JoeTab.SEARCH) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchChange,
+                    singleLine = true,
+                    placeholder = {
+                        Text("Kanal / film ara...", color = pal.textSecondary, fontSize = 11.sp)
+                    },
+                    textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            Text(
+                text = "KATEGORİLER (${(categories.size - 1).coerceAtLeast(0)})",
+                color = pal.textSecondary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                items(categories) { cat ->
+                    val isCatSelected = cat == selectedCategory
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .tvFocusableCard(
+                                onClick = { onSelectCategory(cat) },
+                                shape = RoundedCornerShape(8.dp),
+                                selectedColor = if (isCatSelected) pal.accentPrimary.copy(alpha = 0.24f) else null
+                            )
+                            .padding(horizontal = 10.dp, vertical = if (compactList) 7.dp else 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = cat,
+                            color = if (isCatSelected) pal.accentBright else pal.textPrimary,
+                            fontWeight = if (isCatSelected) FontWeight.Bold else FontWeight.Normal,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        // Sütun 3: Kanallar / İçerikler
+        Column(
+            modifier = Modifier
+                .weight(1.15f)
+                .fillMaxHeight()
+                .background(pal.background)
+                .border(1.dp, pal.borderMuted.copy(alpha = 0.35f))
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "${selectedTab.label.uppercase(Locale.getDefault())} (${items.size})",
+                color = pal.textSecondary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+
+            if (items.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "Bu kategoride içerik yok",
+                        color = pal.textSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
+                        val isPreviewed = previewItem?.id == item.id
+                        var rowFocused by remember { mutableStateOf(false) }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    when {
+                                        rowFocused -> pal.accentPrimary.copy(alpha = 0.38f)
+                                        isPreviewed -> pal.accentPrimary.copy(alpha = 0.18f)
+                                        else -> pal.card
+                                    }
+                                )
+                                .border(
+                                    width = if (rowFocused) 2.dp else 1.dp,
+                                    color = when {
+                                        rowFocused -> pal.accentBright
+                                        isPreviewed -> pal.accentPrimary.copy(alpha = 0.7f)
+                                        else -> pal.borderMuted.copy(alpha = 0.45f)
+                                    },
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                                .onFocusChanged { state ->
+                                    rowFocused = state.isFocused
+                                    if (state.isFocused) {
+                                        onFocusOrSelectItem(item)
+                                    }
+                                }
+                                .focusable()
+                                .clickable { onActivateItem(item) }
+                                .padding(horizontal = 10.dp, vertical = if (compactList) 7.dp else 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "${index + 1}",
+                                color = if (rowFocused || isPreviewed) pal.accentBright else pal.textSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.width(30.dp)
+                            )
+                            Text(
+                                text = item.title,
+                                color = pal.textPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = if (rowFocused || isPreviewed) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (item.isLive) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(pal.liveBadge)
+                                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = "CANLI",
+                                        color = Color.White,
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Sütun 4: Sağ Önizleme & Bilgi Paneli
+        Column(
+            modifier = Modifier
+                .weight(1.1f)
+                .fillMaxHeight()
+                .background(pal.surface)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(175.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(pal.card)
+                    .border(1.dp, pal.borderMuted, RoundedCornerShape(10.dp))
+                    .clickable { previewItem?.let(onActivateItem) },
+                contentAlignment = Alignment.Center
+            ) {
+                val active = previewItem
+                if (active != null && active.category == MediaCategory.LIVE && active.streamUrl.isNotBlank()) {
+                    AndroidView(
+                        factory = { ctx ->
+                            PlayerView(ctx).apply {
+                                player = miniPlayer
+                                useController = false
+                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                layoutParams = FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                            }
+                        },
+                        update = { it.player = miniPlayer },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (active != null && active.posterUrl.isNotBlank()) {
+                    JoeNetworkPoster(url = active.posterUrl, modifier = Modifier.fillMaxSize())
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.LiveTv,
+                        contentDescription = null,
+                        tint = pal.accentBright,
+                        modifier = Modifier.size(38.dp)
+                    )
+                }
+            }
+
+            val current = previewItem
+            if (current != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = current.title,
+                        color = pal.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = current.subtitle.ifBlank { current.group },
+                        color = pal.accentBright,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (current.plot.isNotBlank()) {
+                        Text(
+                            text = current.plot,
+                            color = pal.textSecondary,
+                            fontSize = 11.sp,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                Button(
+                    onClick = { onActivateItem(current) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = pal.accentPrimary,
+                        contentColor = pal.textPrimary
+                    ),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(imageVector = Icons.Rounded.PlayArrow, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (current.category == MediaCategory.LIVE) "Tam Ekran İzle (OK)" else "İçeriği Aç (OK)",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -2611,7 +3176,7 @@ private fun JoeLiteBrowserSection(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setBackgroundColor(android.graphics.Color.parseColor("#131D24"))
+            setBackgroundColor(android.graphics.Color.parseColor("#121820"))
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             settings.apply {
@@ -3509,68 +4074,6 @@ private fun UriHostOrTitle(rawUrl: String): String {
     return runCatching {
         URL(rawUrl).host.removePrefix("www.")
     }.getOrDefault(rawUrl).ifBlank { "Yer İmi" }
-}
-
-@Composable
-private fun CategorySearchAndFilterSection(
-    categories: List<String>,
-    selectedCategory: String,
-    searchQuery: String,
-    totalCategoryCount: Int,
-    onSearchQueryChange: (String) -> Unit,
-    onSelectCategory: (String) -> Unit
-) {
-    val pal = LocalJoePalette.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchQueryChange,
-            singleLine = true,
-            placeholder = {
-                Text(
-                    text = "Ara ($totalCategoryCount kategori)...",
-                    color = pal.textSecondary,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = "Ara",
-                    tint = pal.accentBright,
-                    modifier = Modifier.size(19.dp)
-                )
-            },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onSearchQueryChange("") }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Temizle",
-                            tint = pal.textSecondary
-                        )
-                    }
-                }
-            },
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-        )
-
-        CategoryFilterRow(
-            categories = categories,
-            selectedCategory = selectedCategory,
-            onSelectCategory = onSelectCategory
-        )
-    }
 }
 
 @Composable
@@ -4556,449 +5059,6 @@ fun JoeVideoPlayerScreen(
 }
 
 @Composable
-private fun JoeTopBar(
-    activePlaylistName: String?,
-    isRefreshing: Boolean,
-    accentTheme: JoeAccentTheme,
-    compactList: Boolean,
-    onCycleTheme: () -> Unit,
-    onToggleCompact: () -> Unit,
-    onRefreshClick: () -> Unit
-) {
-    val pal = LocalJoePalette.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(pal.surface)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(pal.accentPrimary)
-                    .border(1.dp, pal.accentBright.copy(alpha = 0.6f), RoundedCornerShape(9.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "JOE",
-                    color = pal.textPrimary,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 12.sp,
-                    letterSpacing = 0.8.sp
-                )
-            }
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            Column {
-                Text(
-                    text = "JOE PLAYER",
-                    color = pal.textPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = if (activePlaylistName != null) "${activePlaylistName} • ${accentTheme.label}" else "Liste seçilmedi",
-                    color = pal.textSecondary,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            IconButton(
-                onClick = onCycleTheme,
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(pal.card)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Palette,
-                    contentDescription = "Tema Rengi (${accentTheme.label})",
-                    tint = pal.accentBright,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
-            IconButton(
-                onClick = onToggleCompact,
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(if (compactList) pal.accentPrimary.copy(alpha = 0.28f) else pal.card)
-            ) {
-                Icon(
-                    imageVector = if (compactList) Icons.Rounded.ViewAgenda else Icons.Rounded.ViewCompact,
-                    contentDescription = if (compactList) "Ferah Görünüm" else "Kompakt Görünüm",
-                    tint = if (compactList) pal.accentBright else pal.textSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
-            IconButton(
-                onClick = onRefreshClick,
-                enabled = !isRefreshing && activePlaylistName != null,
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(pal.card)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = "Listeyi Güncelle",
-                    tint = if (isRefreshing) pal.textSecondary else pal.accentBright,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun JoeBottomBar(
-    selectedTab: JoeTab,
-    onSelectTab: (JoeTab) -> Unit
-) {
-    val pal = LocalJoePalette.current
-    NavigationBar(
-        containerColor = pal.surface,
-        tonalElevation = 0.dp
-    ) {
-        JoeTab.entries.forEach { tab ->
-            val isSelected = selectedTab == tab
-            NavigationBarItem(
-                selected = isSelected,
-                onClick = { onSelectTab(tab) },
-                icon = {
-                    Icon(
-                        imageVector = tab.icon,
-                        contentDescription = tab.label
-                    )
-                },
-                label = {
-                    Text(
-                        text = tab.label,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = pal.textPrimary,
-                    selectedTextColor = pal.accentBright,
-                    indicatorColor = pal.accentPrimary.copy(alpha = 0.28f),
-                    unselectedIconColor = pal.textSecondary,
-                    unselectedTextColor = pal.textSecondary
-                )
-            )
-        }
-    }
-}
-
-@Composable
-private fun EmptyMediaState(
-    hasPlaylist: Boolean,
-    playlistName: String?,
-    sectionTitle: String,
-    isRefreshing: Boolean,
-    onGoToPlaylists: () -> Unit,
-    onRefreshActive: () -> Unit
-) {
-    val pal = LocalJoePalette.current
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(pal.card)
-                .border(1.dp, pal.borderMuted, RoundedCornerShape(16.dp))
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Icon(
-                imageVector = if (hasPlaylist) Icons.Rounded.Sync else Icons.Rounded.QrCode2,
-                contentDescription = null,
-                tint = pal.accentBright,
-                modifier = Modifier.size(44.dp)
-            )
-            Text(
-                text = if (hasPlaylist) "$sectionTitle İçeriği Bulunamadı" else "Henüz Liste Eklenmedi",
-                color = pal.textPrimary,
-                fontWeight = FontWeight.Bold,
-                fontSize = 17.sp
-            )
-            Text(
-                text = if (hasPlaylist) {
-                    "\"${playlistName ?: ""}\" listesi seçili. Sunucudan içerikleri çekmek için Listeyi Güncelle düğmesine dokun."
-                } else {
-                    "$sectionTitle bölümünü kullanmak için QR kod ile telefon/tabletten Xtream veya M3U8 dosyanı gönder."
-                },
-                color = pal.textSecondary,
-                fontSize = 13.sp
-            )
-            Button(
-                onClick = if (hasPlaylist) onRefreshActive else onGoToPlaylists,
-                enabled = !isRefreshing,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = pal.accentPrimary,
-                    contentColor = pal.textPrimary
-                ),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(
-                    imageVector = if (hasPlaylist) Icons.Rounded.Refresh else Icons.Rounded.QrCode2,
-                    contentDescription = null
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = when {
-                        isRefreshing -> "Güncelleniyor..."
-                        hasPlaylist -> "Listeyi Güncelle"
-                        else -> "QR Kod Ekranını Aç"
-                    },
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CategoryFilterRow(
-    categories: List<String>,
-    selectedCategory: String,
-    onSelectCategory: (String) -> Unit
-) {
-    val pal = LocalJoePalette.current
-    LazyRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        items(categories) { category ->
-            val selected = category == selectedCategory
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(if (selected) pal.accentPrimary else pal.card)
-                    .border(
-                        width = 1.dp,
-                        color = if (selected) pal.accentBright else pal.borderMuted,
-                        shape = RoundedCornerShape(18.dp)
-                    )
-                    .clickable { onSelectCategory(category) }
-                    .padding(horizontal = 13.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    text = category,
-                    color = if (selected) pal.textPrimary else pal.textSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                    maxLines = 1
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun LiveContentSection(
-    channels: List<JoeChannelItem>,
-    compact: Boolean,
-    onChannelClick: (JoeChannelItem) -> Unit
-) {
-    val pal = LocalJoePalette.current
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = if (compact) 8.dp else 14.dp),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)
-    ) {
-        item {
-            Text(
-                text = "Canlı Kanallar (${channels.size})",
-                color = pal.textPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 2.dp)
-            )
-        }
-
-        items(channels, key = { it.id }) { channel ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(pal.card)
-                    .border(1.dp, pal.borderMuted.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
-                    .clickable { onChannelClick(channel) }
-                    .padding(horizontal = 12.dp, vertical = if (compact) 9.dp else 13.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(if (compact) 36.dp else 44.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(pal.accentPrimary.copy(alpha = 0.2f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = pal.accentBright,
-                        modifier = Modifier.size(if (compact) 20.dp else 24.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = channel.title,
-                            color = pal.textPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = if (compact) 14.sp else 15.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (channel.isLive) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(pal.liveBadge)
-                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = "CANLI",
-                                    color = Color.White,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                    if (!compact && channel.subtitle.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = channel.subtitle,
-                            color = pal.textSecondary,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                    tint = pal.textSecondary
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MediaGridSection(
-    title: String,
-    items: List<JoeChannelItem>,
-    compact: Boolean,
-    onItemClick: (JoeChannelItem) -> Unit
-) {
-    val pal = LocalJoePalette.current
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = if (compact) 8.dp else 14.dp),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
-    ) {
-        item {
-            Text(
-                text = title,
-                color = pal.textPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        items(items.chunked(2)) { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                rowItems.forEach { item ->
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(pal.card)
-                            .border(1.dp, pal.borderMuted.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                            .clickable { onItemClick(item) }
-                    ) {
-                        JoeNetworkPoster(
-                            url = item.posterUrl,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(if (compact) 130.dp else 165.dp)
-                        )
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Text(
-                                text = item.title,
-                                color = pal.textPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (!compact && item.subtitle.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = item.subtitle,
-                                    color = pal.textSecondary,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-                if (rowItems.size == 1) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun PlaylistManagementSection(
     playlists: List<JoePlaylist>,
     activePlaylistId: String?,
@@ -5084,14 +5144,11 @@ private fun PlaylistManagementSection(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(pal.card)
-                        .border(
-                            width = if (isActive) 1.5.dp else 1.dp,
-                            color = if (isActive) pal.accentBright else pal.borderMuted,
-                            shape = RoundedCornerShape(14.dp)
+                        .tvFocusableCard(
+                            onClick = { onSelectPlaylist(item.id) },
+                            shape = RoundedCornerShape(14.dp),
+                            selectedColor = if (isActive) pal.accentPrimary.copy(alpha = 0.14f) else null
                         )
-                        .clickable { onSelectPlaylist(item.id) }
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
