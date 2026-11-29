@@ -1873,9 +1873,18 @@ object JoePlaybackRegistry {
     }
 }
 
+private fun Activity.enableImmersiveFullScreen() {
+    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    WindowCompat.setDecorFitsSystemWindows(window, false)
+    val controller = WindowInsetsControllerCompat(window, window.decorView)
+    controller.systemBarsBehavior =
+        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    controller.hide(WindowInsetsCompat.Type.systemBars())
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        enableImmersiveFullScreen()
         super.onCreate(savedInstanceState)
         setContent {
             JoeMainScreen()
@@ -1884,7 +1893,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        enableImmersiveFullScreen()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            enableImmersiveFullScreen()
+        }
     }
 
     override fun onStop() {
@@ -1951,11 +1967,16 @@ private fun filterTabItems(
 @Composable
 fun JoeMainScreen() {
     val context = LocalContext.current
+    val activity = context as? Activity
     val coroutineScope = rememberCoroutineScope()
 
     var accentTheme by remember { mutableStateOf(JoeUiPrefs.loadTheme(context)) }
     var compactList by remember { mutableStateOf(JoeUiPrefs.loadCompactList(context)) }
     val palette = remember(accentTheme) { JoeColors.palette(accentTheme) }
+
+    LaunchedEffect(Unit) {
+        activity?.enableImmersiveFullScreen()
+    }
 
     JoeAppTheme(palette = palette) {
         var playlists by remember { mutableStateOf(JoePlaylistStorage.loadPlaylists(context)) }
@@ -2214,6 +2235,7 @@ fun JoeMainScreen() {
                     JoePlaybackRegistry.stopAll()
                     val shouldReturnBrowser = session.returnToBrowserOnClose
                     playbackSession = null
+                    activity?.enableImmersiveFullScreen()
                     if (shouldReturnBrowser) {
                         selectedTab = JoeTab.BROWSER
                     }
@@ -3353,13 +3375,7 @@ private fun JoeLiteBrowserSection(
             (viewToRemove.parent as? ViewGroup)?.removeView(viewToRemove)
         }
         runCatching { cb?.onCustomViewHidden() }
-        activity?.let { act ->
-            act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            WindowCompat.setDecorFitsSystemWindows(act.window, true)
-            WindowInsetsControllerCompat(act.window, act.window.decorView).show(
-                WindowInsetsCompat.Type.systemBars()
-            )
-        }
+        activity?.enableImmersiveFullScreen()
     }
 
     LaunchedEffect(customFullscreenView) {
@@ -3368,14 +3384,7 @@ private fun JoeLiteBrowserSection(
         if (isFs) {
             showFindBar = false
             showMoreMenu = false
-            activity?.let { act ->
-                val insetsController = WindowInsetsControllerCompat(act.window, act.window.decorView)
-                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                WindowCompat.setDecorFitsSystemWindows(act.window, false)
-                insetsController.systemBarsBehavior =
-                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                insetsController.hide(WindowInsetsCompat.Type.systemBars())
-            }
+            activity?.enableImmersiveFullScreen()
         }
     }
 
@@ -4528,7 +4537,7 @@ fun JoeVideoPlayerScreen(
     var selectedTrackIndex by remember { mutableIntStateOf(0) }
     var selectedQualityIndex by remember { mutableIntStateOf(0) }
     var playbackSpeedIndex by remember { mutableIntStateOf(0) }
-    var resizeModeIndex by remember { mutableIntStateOf(0) }
+    var resizeModeIndex by remember { mutableIntStateOf(1) }
 
     var playerError by remember { mutableStateOf<String?>(null) }
     var isBuffering by remember { mutableStateOf(true) }
@@ -4635,13 +4644,7 @@ fun JoeVideoPlayerScreen(
 
     fun exitFullScreenAndClose() {
         releasePlayerNow()
-        activity?.let { act ->
-            act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            WindowCompat.setDecorFitsSystemWindows(act.window, true)
-            WindowInsetsControllerCompat(act.window, act.window.decorView).show(
-                WindowInsetsCompat.Type.systemBars()
-            )
-        }
+        activity?.enableImmersiveFullScreen()
         onClosePlayer()
     }
 
@@ -4707,14 +4710,7 @@ fun JoeVideoPlayerScreen(
     }
 
     LaunchedEffect(Unit) {
-        activity?.let { act ->
-            val insetsController = WindowInsetsControllerCompat(act.window, act.window.decorView)
-            act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            WindowCompat.setDecorFitsSystemWindows(act.window, false)
-            insetsController.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            insetsController.hide(WindowInsetsCompat.Type.systemBars())
-        }
+        activity?.enableImmersiveFullScreen()
         runCatching { rootFocus.requestFocus() }
     }
 
@@ -4784,13 +4780,7 @@ fun JoeVideoPlayerScreen(
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             releasePlayerNow()
             exoPlayer.release()
-            activity?.let { act ->
-                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                WindowCompat.setDecorFitsSystemWindows(act.window, true)
-                WindowInsetsControllerCompat(act.window, act.window.decorView).show(
-                    WindowInsetsCompat.Type.systemBars()
-                )
-            }
+            activity?.enableImmersiveFullScreen()
         }
     }
 
