@@ -88,11 +88,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.InputStreamReader
 import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.Inet4Address
@@ -190,67 +188,169 @@ fun JoeNetworkPoster(
 }
 
 /**
- * Harici kütüphane gerektirmeden çalışan hafif çevrimdışı QR kod matrisi üretici (Version 2 - 25x25 modül).
+ * Harici kütüphane gerektirmeden çalışan, tam ISO/IEC 18004 uyumlu
+ * GF(256) Reed-Solomon hata düzeltmeli çevrimdışı QR kod üretici (Version 2 & Version 3, ECC Level L).
  */
 object JoeOfflineQrGenerator {
-    private const val SIZE = 25
+    private val GF_EXP = IntArray(512)
+    private val GF_LOG = IntArray(256)
 
-    fun generateBitmap(content: String, pixelSize: Int = 512): Bitmap {
-        val matrix = Array(SIZE) { BooleanArray(SIZE) }
-        val reserved = Array(SIZE) { BooleanArray(SIZE) }
+    init {
+        var x = 1
+        for (i in 0 until 255) {
+            GF_EXP[i] = x
+            GF_LOG[x] = i
+            x = x shl 1
+            if ((x and 0x100) != 0) {
+                x = x xor 0x11D
+            }
+        }
+        for (i in 255 until 512) {
+            GF_EXP[i] = GF_EXP[i - 255]
+        }
+    }
 
-        placeFinderPattern(matrix, reserved, 0, 0)
-        placeFinderPattern(matrix, reserved, SIZE - 7, 0)
-        placeFinderPattern(matrix, reserved, 0, SIZE - 7)
-        placeAlignmentPattern(matrix, reserved, 18, 18)
-        placeTimingPatterns(matrix, reserved)
+    private fun gfMul(a: Int, b: Int): Int {
+        if (a == 0 || b == 0) return 0
+        return GF_EXP[GF_LOG[a] + GF_LOG[b]]
+    }
 
-        // Dark module
-        matrix[SIZE - 8][8] = true
-        reserved[SIZE - 8][8] = true
+    private fun buildRsGenerator(ecCount: Int): IntArray {
+        var poly = intArrayOf(1)
+        for (i in 0 until ecCount) {
+            val next = IntArray(poly.size + 1)
+            val factor = GF_EXP[i]
+            for (j in poly.indices) {
+                next[j] = next[j] xor poly[j]
+                next[j + 1] = next[j + 1] xor gfMul(poly[j], factor)
+            }
+            poly = next
+        }
+        return poly
+    }
 
-        val payloadBytes = content.toByteArray(StandardCharsets.UTF_8).take(32)
-        val bits = buildDataBits(payloadBytes)
-        fillDataModules(matrix, reserved, bits)
+    private fun computeReedSolomon(data: IntArray, ecCount: Int): IntArray {
+        val gen = buildRsGenerator(ecCount)
+        val rem = IntArray(ecCount)
+        for (b in data) {
+            val factor = b xor rem[0]
+            for (i in 0 until ecCount - 1) {
+                rem[i] = rem[i + 1] xor gfMul(gen[i + 1], factor)
+            }
+            rem[ecCount - 1] = gfMul(gen[ecCount], factor)
+        }
+        return rem
+    }
 
-        // Mask 0: (r + c) % 2 == 0
-        for (r in 0 until SIZE) {
-            for (c in 0 until SIZE) {
-                if (!reserved[r][c] && ((r + c) % 2 == 0)) {
+    fun generateBitmap(content: String, pixelSize: Int = 560): Bitmap {
+        val rawBytes = content.toByteArray(StandardCharsets.UTF_8)
+        val useV3 = rawBytes.size > 32
+        val version = if (useV3) 3 else 2
+        val size = if (useV3) 29 else 25
+        val dataCodewordsCount = if (useV3) 55 else 34
+        val ecCodewordsCount = if (useV3) 15 else 10
+        val payload = rawBytes.take(if (useV3) 53 else 32)
+
+        val dataCodewords = buildDataCodewords(payload, dataCodewordsCount)
+        val ecCodewords = computeReedSolomon(dataCodewords, ecCodewordsCount)
+
+        val allBits = ArrayList<Int>((dataCodewordsCount + ecCodewordsCount) * 8 + 7)
+        for (cw in dataCodewords) {
+            for (b in 7 downTo 0) allBits.add((cw shr b) and 1)
+        }
+        for (cw in ecCodewords) {
+            for (b in 7 downTo 0) allBits.add((cw shr b) and 1)
+        }
+        repeat(7) { allBits.add(0) }
+
+        val matrix = Array(size) { BooleanArray(size) }
+        val isFunction = Array(size) { BooleanArray(size) }
+
+        placeFinderWithSeparator(matrix, isFunction, size, 0, 0)
+        placeFinderWithSeparator(matrix, isFunction, size, size - 7, 0)
+        placeFinderWithSeparator(matrix, isFunction, size, 0, size - 7)
+
+        val alignCenter = if (version == 2) 18 else 22
+        placeAlignmentPattern(matrix, isFunction, size, alignCenter, alignCenter)
+        placeTimingPatterns(matrix, isFunction, size)
+
+        matrix[size - 8][8] = true
+        isFunction[size - 8][8] = true
+
+        reserveFormatModules(isFunction, size)
+        fillDataModules(matrix, isFunction, size, allBits)
+
+        for (r in 0 until size) {
+            for (c in 0 until size) {
+                if (!isFunction[r][c] && ((r + c) % 2 == 0)) {
                     matrix[r][c] = !matrix[r][c]
                 }
             }
         }
 
-        placeFormatInfo(matrix, reserved)
+        placeFormatInfo(matrix, size, 0x77C4)
 
-        val quietZone = 2
-        val totalModules = SIZE + quietZone * 2
-        val bmp = Bitmap.createBitmap(pixelSize, pixelSize, Bitmap.Config.RGB_565)
-        val cell = (pixelSize.toFloat() / totalModules.toFloat()).coerceAtLeast(1f)
+        val quietZone = 4
+        val totalModules = size + quietZone * 2
+        val modulePx = (pixelSize / totalModules).coerceAtLeast(8)
+        val finalSize = totalModules * modulePx
+        val bmp = Bitmap.createBitmap(finalSize, finalSize, Bitmap.Config.RGB_565)
 
-        for (py in 0 until pixelSize) {
-            val my = (py / cell).toInt() - quietZone
-            for (px in 0 until pixelSize) {
-                val mx = (px / cell).toInt() - quietZone
-                val isDark = if (my in 0 until SIZE && mx in 0 until SIZE) {
-                    matrix[my][mx]
-                } else {
-                    false
-                }
+        for (py in 0 until finalSize) {
+            val my = (py / modulePx) - quietZone
+            for (px in 0 until finalSize) {
+                val mx = (px / modulePx) - quietZone
+                val dark = my in 0 until size && mx in 0 until size && matrix[my][mx]
                 bmp.setPixel(
                     px,
                     py,
-                    if (isDark) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                    if (dark) android.graphics.Color.BLACK else android.graphics.Color.WHITE
                 )
             }
         }
         return bmp
     }
 
-    private fun placeFinderPattern(
+    private fun buildDataCodewords(payload: List<Byte>, targetCount: Int): IntArray {
+        val bits = ArrayList<Int>(targetCount * 8)
+        bits.addAll(listOf(0, 1, 0, 0))
+        val len = payload.size
+        for (b in 7 downTo 0) {
+            bits.add((len shr b) and 1)
+        }
+        for (byteVal in payload) {
+            val v = byteVal.toInt() and 0xFF
+            for (b in 7 downTo 0) {
+                bits.add((v shr b) and 1)
+            }
+        }
+        val maxBits = targetCount * 8
+        repeat(4) {
+            if (bits.size < maxBits) bits.add(0)
+        }
+        while (bits.size % 8 != 0 && bits.size < maxBits) {
+            bits.add(0)
+        }
+        val codewords = IntArray(targetCount)
+        val byteLen = bits.size / 8
+        for (i in 0 until byteLen) {
+            var cw = 0
+            for (b in 0 until 8) {
+                cw = (cw shl 1) or bits[i * 8 + b]
+            }
+            codewords[i] = cw
+        }
+        val padBytes = intArrayOf(0xEC, 0x11)
+        for (i in byteLen until targetCount) {
+            codewords[i] = padBytes[(i - byteLen) % 2]
+        }
+        return codewords
+    }
+
+    private fun placeFinderWithSeparator(
         matrix: Array<BooleanArray>,
-        reserved: Array<BooleanArray>,
+        isFunction: Array<BooleanArray>,
+        size: Int,
         top: Int,
         left: Int
     ) {
@@ -258,11 +358,12 @@ object JoeOfflineQrGenerator {
             for (c in -1..7) {
                 val rr = top + r
                 val cc = left + c
-                if (rr in 0 until SIZE && cc in 0 until SIZE) {
+                if (rr in 0 until size && cc in 0 until size) {
+                    val inFinder = r in 0..6 && c in 0..6
                     val onBorder = r == 0 || r == 6 || c == 0 || c == 6
                     val inCenter = r in 2..4 && c in 2..4
-                    matrix[rr][cc] = onBorder || inCenter
-                    reserved[rr][cc] = true
+                    matrix[rr][cc] = inFinder && (onBorder || inCenter)
+                    isFunction[rr][cc] = true
                 }
             }
         }
@@ -270,7 +371,8 @@ object JoeOfflineQrGenerator {
 
     private fun placeAlignmentPattern(
         matrix: Array<BooleanArray>,
-        reserved: Array<BooleanArray>,
+        isFunction: Array<BooleanArray>,
+        size: Int,
         centerR: Int,
         centerC: Int
     ) {
@@ -278,86 +380,66 @@ object JoeOfflineQrGenerator {
             for (dc in -2..2) {
                 val rr = centerR + dr
                 val cc = centerC + dc
-                if (rr in 0 until SIZE && cc in 0 until SIZE && !reserved[rr][cc]) {
-                    val maxD = maxOf(kotlin.math.abs(dr), kotlin.math.abs(dc))
-                    matrix[rr][cc] = maxD == 0 || maxD == 2
-                    reserved[rr][cc] = true
+                if (rr in 0 until size && cc in 0 until size && !isFunction[rr][cc]) {
+                    val d = maxOf(kotlin.math.abs(dr), kotlin.math.abs(dc))
+                    matrix[rr][cc] = d == 0 || d == 2
+                    isFunction[rr][cc] = true
                 }
             }
         }
     }
 
-    private fun placeTimingPatterns(matrix: Array<BooleanArray>, reserved: Array<BooleanArray>) {
-        for (i in 8 until SIZE - 8) {
+    private fun placeTimingPatterns(
+        matrix: Array<BooleanArray>,
+        isFunction: Array<BooleanArray>,
+        size: Int
+    ) {
+        for (i in 8 until size - 8) {
             val dark = i % 2 == 0
-            if (!reserved[6][i]) {
+            if (!isFunction[6][i]) {
                 matrix[6][i] = dark
-                reserved[6][i] = true
+                isFunction[6][i] = true
             }
-            if (!reserved[i][6]) {
+            if (!isFunction[i][6]) {
                 matrix[i][6] = dark
-                reserved[i][6] = true
+                isFunction[i][6] = true
             }
         }
     }
 
-    private fun buildDataBits(bytes: List<Byte>): List<Int> {
-        val bits = ArrayList<Int>(352)
-        // Byte mode indicator: 0100
-        bits.addAll(listOf(0, 1, 0, 0))
-        // Character count (8 bits for Version 2 byte mode)
-        val len = bytes.size.coerceIn(0, 255)
-        for (b in 7 downTo 0) {
-            bits.add((len shr b) and 1)
-        }
-        for (byteVal in bytes) {
-            val v = byteVal.toInt() and 0xFF
-            for (b in 7 downTo 0) {
-                bits.add((v shr b) and 1)
+    private fun reserveFormatModules(isFunction: Array<BooleanArray>, size: Int) {
+        for (i in 0..8) {
+            if (i != 6) {
+                isFunction[8][i] = true
+                isFunction[i][8] = true
             }
         }
-        // Terminator + pad bytes up to 352 bits (44 bytes)
-        repeat(4) {
-            if (bits.size < 352) bits.add(0)
+        for (i in 0 until 8) {
+            isFunction[8][size - 1 - i] = true
         }
-        while (bits.size % 8 != 0 && bits.size < 352) {
-            bits.add(0)
+        for (i in 0 until 7) {
+            isFunction[size - 1 - i][8] = true
         }
-        val padBytes = listOf(0xEC, 0x11)
-        var padIdx = 0
-        while (bits.size < 352) {
-            val p = padBytes[padIdx % padBytes.size]
-            for (b in 7 downTo 0) {
-                if (bits.size < 352) {
-                    bits.add((p shr b) and 1)
-                }
-            }
-            padIdx++
-        }
-        return bits
     }
 
     private fun fillDataModules(
         matrix: Array<BooleanArray>,
-        reserved: Array<BooleanArray>,
+        isFunction: Array<BooleanArray>,
+        size: Int,
         bits: List<Int>
     ) {
         var bitIdx = 0
         var upward = true
-        var col = SIZE - 1
+        var col = size - 1
         while (col > 0) {
-            if (col == 6) {
-                col--
-                continue
-            }
-            val rows = if (upward) (SIZE - 1 downTo 0) else (0 until SIZE)
+            if (col == 6) col--
+            val rows = if (upward) (size - 1 downTo 0) else (0 until size)
             for (r in rows) {
                 for (cOffset in 0..1) {
                     val c = col - cOffset
-                    if (c in 0 until SIZE && !reserved[r][c]) {
-                        val bit = if (bitIdx < bits.size) bits[bitIdx] else ((r + c) and 1)
+                    if (c in 0 until size && !isFunction[r][c]) {
+                        val bit = if (bitIdx < bits.size) bits[bitIdx] else 0
                         matrix[r][c] = bit == 1
-                        reserved[r][c] = true
                         bitIdx++
                     }
                 }
@@ -367,26 +449,26 @@ object JoeOfflineQrGenerator {
         }
     }
 
-    private fun placeFormatInfo(matrix: Array<BooleanArray>, reserved: Array<BooleanArray>) {
-        // Level L (01) + Mask 0 (000) -> 01000 with BCH bits -> 0x77C0
-        val fmtBits = (0 until 15).map { idx -> ((0x77C0 shr (14 - idx)) and 1) == 1 }
-        val aroundTopLeft = listOf(
-            0 to 8, 1 to 8, 2 to 8, 3 to 8, 4 to 8, 5 to 8, 7 to 8, 8 to 8,
-            8 to 7, 8 to 5, 8 to 4, 8 to 3, 8 to 2, 8 to 1, 8 to 0
-        )
-        aroundTopLeft.forEachIndexed { i, (r, c) ->
-            matrix[r][c] = fmtBits[i]
-            reserved[r][c] = true
+    private fun placeFormatInfo(matrix: Array<BooleanArray>, size: Int, formatBits: Int) {
+        for (i in 0..5) {
+            val bit = ((formatBits shr i) and 1) == 1
+            matrix[8][i] = bit
         }
-        for (i in 0 until 7) {
-            val r = SIZE - 1 - i
-            matrix[r][8] = fmtBits[i]
-            reserved[r][8] = true
+        matrix[8][7] = ((formatBits shr 6) and 1) == 1
+        matrix[8][8] = ((formatBits shr 7) and 1) == 1
+        matrix[7][8] = ((formatBits shr 8) and 1) == 1
+        for (i in 9..14) {
+            val bit = ((formatBits shr i) and 1) == 1
+            matrix[14 - i][8] = bit
         }
-        for (i in 7 until 15) {
-            val c = SIZE - 15 + i
-            matrix[8][c] = fmtBits[i]
-            reserved[8][c] = true
+
+        for (i in 0..7) {
+            val bit = ((formatBits shr i) and 1) == 1
+            matrix[size - 1 - i][8] = bit
+        }
+        for (i in 8..14) {
+            val bit = ((formatBits shr i) and 1) == 1
+            matrix[8][size - 15 + i] = bit
         }
     }
 }
@@ -2186,7 +2268,7 @@ private fun QrRemoteUploadScreen(
 
     val uploadUrl = localIp?.let { "http://$it:8765" }
     val qrBitmap by remember(uploadUrl) {
-        mutableStateOf(uploadUrl?.let { JoeOfflineQrGenerator.generateBitmap(it, 420) })
+        mutableStateOf(uploadUrl?.let { JoeOfflineQrGenerator.generateBitmap(it, 560) })
     }
 
     Column(
@@ -2194,7 +2276,7 @@ private fun QrRemoteUploadScreen(
             .fillMaxSize()
             .background(JoeColors.BackgroundDark)
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
+            .padding(horizontal = 32.dp, vertical = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -2222,17 +2304,17 @@ private fun QrRemoteUploadScreen(
                 .clip(RoundedCornerShape(16.dp))
                 .background(JoeColors.CardDark)
                 .border(1.dp, JoeColors.RedMuted, RoundedCornerShape(16.dp))
-                .padding(18.dp),
+                .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (qrBitmap != null && uploadUrl != null) {
                 Box(
                     modifier = Modifier
-                        .size(220.dp)
+                        .size(250.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color.White)
-                        .padding(10.dp),
+                        .padding(14.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
