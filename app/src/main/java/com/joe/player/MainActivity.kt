@@ -5623,7 +5623,6 @@ private fun parseQuickImportInput(raw: String, currentType: PlaylistType): Parse
     val text = raw.trim()
     if (text.isEmpty()) return null
 
-    // 1. Tam URL içinde username ve password parametreleri (Xtream get.php veya benzeri)
     val urlWithCredsMatch = Regex(
         """(https?://[^\s?&]+)[^\s]*[?&]username=([^&\s]+)&password=([^&\s]+)""",
         RegexOption.IGNORE_CASE
@@ -5642,7 +5641,6 @@ private fun parseQuickImportInput(raw: String, currentType: PlaylistType): Parse
         )
     }
 
-    // 2. Satır veya ayraçla verilmiş: sunucu | kullanıcı | şifre veya sunucu / kullanıcı / şifre
     val parts = text.split(Regex("""\s*\|\s*|\s*;\s*|\r?\n+"""))
         .map { it.trim() }
         .filter { it.isNotEmpty() }
@@ -5658,7 +5656,6 @@ private fun parseQuickImportInput(raw: String, currentType: PlaylistType): Parse
         )
     }
 
-    // 3. Tek bir URL veya dosya yolu
     if (text.startsWith("http://") || text.startsWith("https://") || text.startsWith("file://")) {
         val targetType = when {
             text.contains("github.com") || text.contains("githubusercontent.com") -> PlaylistType.GITHUB
@@ -5698,8 +5695,13 @@ private fun AddPlaylistDialog(
     var quickPasteText by remember { mutableStateOf("") }
     var feedbackText by remember { mutableStateOf<String?>(null) }
 
-    fun applyQuickText(raw: String) {
-        val parsed = parseQuickImportInput(raw, selectedType)
+    fun applyQuickTextManual(raw: String) {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) {
+            feedbackText = "Ayrıştırılacak metin girin."
+            return
+        }
+        val parsed = parseQuickImportInput(trimmed, selectedType)
         if (parsed != null) {
             selectedType = parsed.type
             serverUrl = parsed.serverUrl
@@ -5708,12 +5710,12 @@ private fun AddPlaylistDialog(
             if (name.isBlank() && parsed.suggestedName.isNotBlank()) {
                 name = parsed.suggestedName
             }
-            feedbackText = "Bilgiler otomatik ayrıştırıldı (${parsed.type.label})."
-        } else if (raw.isNotBlank()) {
-            serverUrl = raw.trim()
+            feedbackText = "Bilgiler alanlara aktarıldı (${parsed.type.label})."
+        } else {
+            serverUrl = trimmed
             if (name.isBlank()) {
                 name = runCatching {
-                    URL(if (raw.trim().startsWith("http")) raw.trim() else "http://${raw.trim()}")
+                    URL(if (trimmed.startsWith("http")) trimmed else "http://$trimmed")
                         .host.removePrefix("www.")
                 }.getOrDefault("Yeni Liste").ifBlank { "Yeni Liste" }
             }
@@ -5721,15 +5723,15 @@ private fun AddPlaylistDialog(
         }
     }
 
-    fun pasteFromClipboard() {
+    fun pasteFromClipboardManual() {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
         if (clip.isEmpty()) {
-            feedbackText = "Panoda yapıştırılacak metin bulunamadı."
+            feedbackText = "Panoda metin bulunamadı."
             return
         }
         quickPasteText = clip
-        applyQuickText(clip)
+        feedbackText = "Metin yapıştırıldı; alanlara aktarmak için 'Aktar' düğmesine basın."
     }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -5780,7 +5782,7 @@ private fun AddPlaylistDialog(
         onDismissRequest = onDismiss,
         containerColor = pal.card,
         titleContentColor = pal.textPrimary,
-        modifier = Modifier.widthIn(min = 380.dp, max = 560.dp),
+        modifier = Modifier.widthIn(min = 420.dp, max = 640.dp),
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -5790,7 +5792,7 @@ private fun AddPlaylistDialog(
                 Text(text = "Hızlı Liste Ekle", fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(
-                        onClick = { pasteFromClipboard() },
+                        onClick = { pasteFromClipboardManual() },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Icon(
@@ -5803,9 +5805,7 @@ private fun AddPlaylistDialog(
                         Text("Panodan", color = pal.textPrimary, fontSize = 11.sp, maxLines = 1)
                     }
                     OutlinedButton(
-                        onClick = {
-                            filePickerLauncher.launch(arrayOf("*/*"))
-                        },
+                        onClick = { filePickerLauncher.launch(arrayOf("*/*")) },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Icon(
@@ -5824,7 +5824,7 @@ private fun AddPlaylistDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 310.dp)
+                    .heightIn(max = 270.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -5862,16 +5862,29 @@ private fun AddPlaylistDialog(
                     }
                 }
 
-                OutlinedTextField(
-                    value = quickPasteText,
-                    onValueChange = {
-                        quickPasteText = it
-                        applyQuickText(it)
-                    },
-                    label = { Text("Hızlı Yapıştır (URL veya sunucu | kullanıcı | şifre)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = quickPasteText,
+                        onValueChange = { quickPasteText = it },
+                        label = { Text("Hızlı Yapıştır (URL veya sunucu | kullanıcı | şifre)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = { applyQuickTextManual(quickPasteText) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = pal.accentPrimary,
+                            contentColor = pal.textPrimary
+                        ),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("Aktar", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                    }
+                }
 
                 feedbackText?.let { fb ->
                     Text(
@@ -5889,9 +5902,9 @@ private fun AddPlaylistDialog(
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
-                        label = { Text("Liste Adı (İsteğe bağlı)") },
+                        label = { Text("Liste Adı") },
                         singleLine = true,
-                        modifier = Modifier.weight(0.9f)
+                        modifier = Modifier.weight(0.85f)
                     )
                     OutlinedTextField(
                         value = serverUrl,
@@ -5906,28 +5919,22 @@ private fun AddPlaylistDialog(
                             )
                         },
                         singleLine = true,
-                        modifier = Modifier.weight(1.1f)
+                        modifier = Modifier.weight(1.15f)
                     )
-                }
-
-                if (selectedType == PlaylistType.XTREAM) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    if (selectedType == PlaylistType.XTREAM) {
                         OutlinedTextField(
                             value = username,
                             onValueChange = { username = it },
-                            label = { Text("Kullanıcı Adı") },
+                            label = { Text("Kullanıcı") },
                             singleLine = true,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(0.8f)
                         )
                         OutlinedTextField(
                             value = password,
                             onValueChange = { password = it },
                             label = { Text("Şifre") },
                             singleLine = true,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(0.8f)
                         )
                     }
                 }
