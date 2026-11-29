@@ -31,7 +31,6 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,7 +43,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -293,10 +291,6 @@ fun JoeNetworkPoster(
     }
 }
 
-/**
- * Harici kütüphane gerektirmeden çalışan, tam ISO/IEC 18004 uyumlu
- * GF(256) Reed-Solomon hata düzeltmeli çevrimdışı QR kod üretici (Version 2 & Version 3, ECC Level L).
- */
 object JoeOfflineQrGenerator {
     private val GF_EXP = IntArray(512)
     private val GF_LOG = IntArray(256)
@@ -1869,7 +1863,7 @@ fun JoeMainScreen() {
         fun refreshPlaylist(playlist: JoePlaylist, switchToLiveOnSuccess: Boolean = false) {
             if (isRefreshing) return
             isRefreshing = true
-            statusMessage = "\"${playlist.name}\" güncelleniyor..."
+            statusMessage = "\"${playlist.name}\" listesi indiriliyor ve kanallar hazırlanıyor..."
 
             coroutineScope.launch {
                 val result = JoePlaylistFetcher.fetchAndParse(playlist)
@@ -1886,7 +1880,7 @@ fun JoeMainScreen() {
                         selectedCategory = "Tümü"
                         searchQuery = ""
                     }
-                    statusMessage = "${fetchedItems.size} içerik hazır."
+                    statusMessage = "\"${playlist.name}\" yüklendi (${fetchedItems.size} içerik)."
                     if (switchToLiveOnSuccess) {
                         showQrUploadScreen = false
                         selectedTab = JoeTab.LIVE
@@ -1908,6 +1902,8 @@ fun JoeMainScreen() {
         }
 
         val currentAddPlaylistRef = rememberUpdatedState { payload: RemotePlaylistPayload ->
+            showQrUploadScreen = true
+            statusMessage = "\"${payload.name}\" telefondan alındı, kanallar yükleniyor..."
             addPlaylist(
                 JoePlaylist(
                     id = UUID.randomUUID().toString(),
@@ -2095,6 +2091,8 @@ fun JoeMainScreen() {
         if (showQrUploadScreen) {
             QrRemoteUploadScreen(
                 hasExistingPlaylists = playlists.isNotEmpty(),
+                isLoadingPlaylist = isRefreshing,
+                statusText = statusMessage,
                 onBackToApp = { showQrUploadScreen = false },
                 onManualAddClick = { showAddPlaylistDialog = true }
             )
@@ -2579,7 +2577,6 @@ private fun TvFourColumnGuideLayout(
     }
 
     Row(modifier = Modifier.fillMaxSize()) {
-        // Sütun 1: Sol Dikey Menü
         TvLeftNavRail(
             selectedTab = selectedTab,
             activePlaylistName = activePlaylist?.name,
@@ -2643,7 +2640,6 @@ private fun TvFourColumnGuideLayout(
             return
         }
 
-        // Sütun 2: Kategoriler
         Column(
             modifier = Modifier
                 .width(185.dp)
@@ -2705,7 +2701,6 @@ private fun TvFourColumnGuideLayout(
             }
         }
 
-        // Sütun 3: Kanallar / İçerikler
         Column(
             modifier = Modifier
                 .weight(1.15f)
@@ -2809,7 +2804,6 @@ private fun TvFourColumnGuideLayout(
             }
         }
 
-        // Sütun 4: Sağ Önizleme & Bilgi Paneli
         Column(
             modifier = Modifier
                 .weight(1.1f)
@@ -2913,6 +2907,8 @@ private fun TvFourColumnGuideLayout(
 @Composable
 private fun QrRemoteUploadScreen(
     hasExistingPlaylists: Boolean,
+    isLoadingPlaylist: Boolean,
+    statusText: String?,
     onBackToApp: () -> Unit,
     onManualAddClick: () -> Unit
 ) {
@@ -2951,7 +2947,7 @@ private fun QrRemoteUploadScreen(
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold
             )
-            if (hasExistingPlaylists) {
+            if (hasExistingPlaylists && !isLoadingPlaylist) {
                 TextButton(onClick = onBackToApp) {
                     Text("Uygulamaya Geç", color = pal.accentBright, fontWeight = FontWeight.Bold)
                 }
@@ -2968,78 +2964,115 @@ private fun QrRemoteUploadScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (qrBitmap != null && uploadUrl != null) {
-                Box(
-                    modifier = Modifier
-                        .size(250.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.White)
-                        .padding(14.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        bitmap = qrBitmap!!.asImageBitmap(),
-                        contentDescription = "QR Kod",
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-
-                Text(
-                    text = uploadUrl,
+            if (isLoadingPlaylist) {
+                CircularProgressIndicator(
                     color = pal.accentBright,
-                    fontSize = 15.sp,
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(48.dp)
+                )
+                Text(
+                    text = "Liste Yükleniyor...",
+                    color = pal.accentBright,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold
                 )
-
                 Text(
-                    text = "Telefon veya tabletini bu cihazla aynı Wi-Fi ağına bağla, kamerayla QR kodu okut ve açılan sayfadan Xtream bilgilerini veya .m3u / .m3u8 dosyanı gönder.",
-                    color = pal.textSecondary,
+                    text = statusText ?: "Kanal ve içerik listesi sunucudan çekiliyor, lütfen bekleyin.",
+                    color = pal.textPrimary,
                     fontSize = 13.sp
                 )
             } else {
-                Icon(
-                    imageVector = Icons.Rounded.WifiOff,
-                    contentDescription = null,
-                    tint = pal.liveBadge,
-                    modifier = Modifier.size(44.dp)
-                )
-                Text(
-                    text = "Yerel Wi-Fi Adresi Bulunamadı",
-                    color = pal.textPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
-                )
-                Text(
-                    text = "QR ile telefon/tabletten yükleme yapmak için cihazın Wi-Fi ağına bağlı olduğundan emin ol.",
-                    color = pal.textSecondary,
-                    fontSize = 13.sp
-                )
-            }
+                if (!statusText.isNullOrBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(pal.surface)
+                            .border(1.dp, pal.accentBright.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            text = statusText,
+                            color = pal.accentBright,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
 
-            Button(
-                onClick = {
-                    localIp = JoeLocalIpHelper.detectLocalIp(context)
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = pal.accentPrimary,
-                    contentColor = pal.textPrimary
-                ),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(imageVector = Icons.Rounded.Refresh, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Wi-Fi QR Kodunu Yenile", fontWeight = FontWeight.Bold)
-            }
+                if (qrBitmap != null && uploadUrl != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(250.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White)
+                            .padding(14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            bitmap = qrBitmap!!.asImageBitmap(),
+                            contentDescription = "QR Kod",
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
 
-            OutlinedButton(
-                onClick = onManualAddClick,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(imageVector = Icons.Rounded.Add, contentDescription = null, tint = pal.accentBright)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Bu Cihazdan Elle Ekle", color = pal.textPrimary)
+                    Text(
+                        text = uploadUrl,
+                        color = pal.accentBright,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Text(
+                        text = "Telefon veya tabletini bu cihazla aynı Wi-Fi ağına bağla, kamerayla QR kodu okut ve açılan sayfadan Xtream bilgilerini veya .m3u / .m3u8 dosyanı gönder.",
+                        color = pal.textSecondary,
+                        fontSize = 13.sp
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.WifiOff,
+                        contentDescription = null,
+                        tint = pal.liveBadge,
+                        modifier = Modifier.size(44.dp)
+                    )
+                    Text(
+                        text = "Yerel Wi-Fi Adresi Bulunamadı",
+                        color = pal.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                    Text(
+                        text = "QR ile telefon/tabletten yükleme yapmak için cihazın Wi-Fi ağına bağlı olduğundan emin ol.",
+                        color = pal.textSecondary,
+                        fontSize = 13.sp
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        localIp = JoeLocalIpHelper.detectLocalIp(context)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = pal.accentPrimary,
+                        contentColor = pal.textPrimary
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(imageVector = Icons.Rounded.Refresh, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Wi-Fi QR Kodunu Yenile", fontWeight = FontWeight.Bold)
+                }
+
+                OutlinedButton(
+                    onClick = onManualAddClick,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(imageVector = Icons.Rounded.Add, contentDescription = null, tint = pal.accentBright)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Bu Cihazdan Elle Ekle", color = pal.textPrimary)
+                }
             }
         }
     }
