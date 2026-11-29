@@ -1875,10 +1875,16 @@ object JoePlaybackRegistry {
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         super.onCreate(savedInstanceState)
         setContent {
             JoeMainScreen()
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
 
     override fun onStop() {
@@ -2515,25 +2521,26 @@ private fun TvLeftNavRail(
     val pal = LocalJoePalette.current
     Column(
         modifier = Modifier
-            .width(156.dp)
+            .widthIn(min = 112.dp, max = 144.dp)
             .fillMaxHeight()
             .background(pal.surface)
             .border(1.dp, pal.borderMuted.copy(alpha = 0.45f))
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+            .padding(horizontal = 6.dp, vertical = 6.dp)
+            .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
-                        .clip(RoundedCornerShape(7.dp))
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(6.dp))
                         .background(pal.accentPrimary),
                     contentAlignment = Alignment.Center
                 ) {
@@ -2541,7 +2548,7 @@ private fun TvLeftNavRail(
                         text = "JOE",
                         color = pal.textPrimary,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 11.sp
+                        fontSize = 10.sp
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -2549,13 +2556,13 @@ private fun TvLeftNavRail(
                         text = "JOE TV",
                         color = pal.textPrimary,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         maxLines = 1
                     )
                     Text(
                         text = activePlaylistName ?: "Liste yok",
                         color = pal.textSecondary,
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -2571,25 +2578,25 @@ private fun TvLeftNavRail(
                         .fillMaxWidth()
                         .tvFocusableCard(
                             onClick = { onSelectTab(tab) },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(7.dp),
                             baseColor = Color.Transparent,
                             selectedColor = if (active) pal.accentPrimary.copy(alpha = 0.25f) else Color.Transparent
                         )
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = null,
                         tint = if (active) pal.accentBright else pal.textSecondary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = tab.label,
                         color = if (active) pal.textPrimary else pal.textSecondary,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -2597,7 +2604,7 @@ private fun TvLeftNavRail(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             HorizontalDivider(color = pal.borderMuted.copy(alpha = 0.5f))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2605,41 +2612,41 @@ private fun TvLeftNavRail(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .tvFocusableCard(onClick = onCycleTheme, shape = RoundedCornerShape(8.dp)),
+                        .size(30.dp)
+                        .tvFocusableCard(onClick = onCycleTheme, shape = RoundedCornerShape(7.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Palette,
                         contentDescription = "Tema (${accentTheme.label})",
                         tint = pal.accentBright,
-                        modifier = Modifier.size(17.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .tvFocusableCard(onClick = onToggleCompact, shape = RoundedCornerShape(8.dp)),
+                        .size(30.dp)
+                        .tvFocusableCard(onClick = onToggleCompact, shape = RoundedCornerShape(7.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (compactList) Icons.Rounded.ViewAgenda else Icons.Rounded.ViewCompact,
                         contentDescription = "Görünüm",
                         tint = if (compactList) pal.accentBright else pal.textSecondary,
-                        modifier = Modifier.size(17.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .tvFocusableCard(onClick = { if (!isRefreshing) onRefresh() }, shape = RoundedCornerShape(8.dp)),
+                        .size(30.dp)
+                        .tvFocusableCard(onClick = { if (!isRefreshing) onRefresh() }, shape = RoundedCornerShape(7.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = "Yenile",
                         tint = if (isRefreshing) pal.textSecondary else pal.accentBright,
-                        modifier = Modifier.size(17.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
@@ -2740,7 +2747,7 @@ private fun TvFourColumnGuideLayout(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .padding(24.dp),
+                    .padding(16.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
@@ -2749,26 +2756,26 @@ private fun TvFourColumnGuideLayout(
                         .clip(RoundedCornerShape(14.dp))
                         .background(pal.card)
                         .border(1.dp, pal.borderMuted, RoundedCornerShape(14.dp))
-                        .padding(20.dp),
+                        .padding(18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.QrCode2,
                         contentDescription = null,
                         tint = pal.accentBright,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(36.dp)
                     )
                     Text(
                         text = "Henüz Liste Eklenmedi",
                         color = pal.textPrimary,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp
+                        fontSize = 16.sp
                     )
                     Text(
-                        text = "TV'de QR kodu okutarak telefon veya tabletten Xtream bilgilerini ya da M3U8 dosyanı gönderebilirsin.",
+                        text = "QR kodu okutarak telefon veya tabletten Xtream bilgilerini ya da M3U8 dosyanı gönderebilirsin.",
                         color = pal.textSecondary,
-                        fontSize = 13.sp
+                        fontSize = 12.sp
                     )
                     Button(
                         onClick = onGoToPlaylists,
@@ -2788,12 +2795,13 @@ private fun TvFourColumnGuideLayout(
 
         Column(
             modifier = Modifier
-                .width(185.dp)
+                .weight(0.85f)
+                .widthIn(min = 120.dp, max = 185.dp)
                 .fillMaxHeight()
                 .background(pal.background)
                 .border(1.dp, pal.borderMuted.copy(alpha = 0.35f))
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (selectedTab == JoeTab.SEARCH) {
                 OutlinedTextField(
@@ -2828,10 +2836,10 @@ private fun TvFourColumnGuideLayout(
                             .fillMaxWidth()
                             .tvFocusableCard(
                                 onClick = { onSelectCategory(cat) },
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(7.dp),
                                 selectedColor = if (isCatSelected) pal.accentPrimary.copy(alpha = 0.24f) else null
                             )
-                            .padding(horizontal = 10.dp, vertical = if (compactList) 7.dp else 9.dp),
+                            .padding(horizontal = 8.dp, vertical = if (compactList) 6.dp else 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -2849,12 +2857,12 @@ private fun TvFourColumnGuideLayout(
 
         Column(
             modifier = Modifier
-                .weight(1.15f)
+                .weight(1.25f)
                 .fillMaxHeight()
                 .background(pal.background)
                 .border(1.dp, pal.borderMuted.copy(alpha = 0.35f))
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
                 text = "${selectedTab.label.uppercase(Locale.getDefault())} (${items.size})",
@@ -2887,7 +2895,7 @@ private fun TvFourColumnGuideLayout(
                                 .then(
                                     if (index == 0) Modifier.focusRequester(firstChannelItemFocus) else Modifier
                                 )
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(7.dp))
                                 .background(
                                     when {
                                         rowFocused -> pal.accentPrimary.copy(alpha = 0.38f)
@@ -2902,7 +2910,7 @@ private fun TvFourColumnGuideLayout(
                                         isPreviewed -> pal.accentPrimary.copy(alpha = 0.7f)
                                         else -> pal.borderMuted.copy(alpha = 0.45f)
                                     },
-                                    shape = RoundedCornerShape(8.dp)
+                                    shape = RoundedCornerShape(7.dp)
                                 )
                                 .onFocusChanged { state ->
                                     rowFocused = state.isFocused
@@ -2921,21 +2929,21 @@ private fun TvFourColumnGuideLayout(
                                 }
                                 .focusable()
                                 .clickable { onActivateItem(item) }
-                                .padding(horizontal = 10.dp, vertical = if (compactList) 7.dp else 9.dp),
+                                .padding(horizontal = 8.dp, vertical = if (compactList) 6.dp else 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = "${index + 1}",
                                 color = if (rowFocused || isPreviewed) pal.accentBright else pal.textSecondary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.width(30.dp)
+                                modifier = Modifier.width(26.dp)
                             )
                             Text(
                                 text = item.title,
                                 color = pal.textPrimary,
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (rowFocused || isPreviewed) FontWeight.Bold else FontWeight.Normal,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -2967,16 +2975,18 @@ private fun TvFourColumnGuideLayout(
                 .weight(1.1f)
                 .fillMaxHeight()
                 .background(pal.surface)
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(8.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(175.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .heightIn(min = 110.dp, max = 165.dp)
+                    .weight(1f, fill = false)
+                    .clip(RoundedCornerShape(9.dp))
                     .background(pal.card)
-                    .border(1.dp, pal.borderMuted, RoundedCornerShape(10.dp))
+                    .border(1.dp, pal.borderMuted, RoundedCornerShape(9.dp))
                     .clickable { previewItem?.let(onActivateItem) },
                 contentAlignment = Alignment.Center
             ) {
@@ -3004,26 +3014,26 @@ private fun TvFourColumnGuideLayout(
                         imageVector = Icons.Rounded.LiveTv,
                         contentDescription = null,
                         tint = pal.accentBright,
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(34.dp)
                     )
                 }
             }
 
             val current = previewItem
             if (current != null) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         text = current.title,
                         color = pal.textPrimary,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
+                        fontSize = 14.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = current.subtitle.ifBlank { current.group },
                         color = pal.accentBright,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -3032,13 +3042,11 @@ private fun TvFourColumnGuideLayout(
                             text = current.plot,
                             color = pal.textSecondary,
                             fontSize = 11.sp,
-                            maxLines = 4,
+                            maxLines = 3,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.weight(1f))
 
                 Button(
                     onClick = { onActivateItem(current) },
@@ -3057,7 +3065,9 @@ private fun TvFourColumnGuideLayout(
                     Text(
                         text = if (current.category == MediaCategory.LIVE) "Tam Ekran İzle (OK)" else "İçeriği Aç (OK)",
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -3093,9 +3103,9 @@ private fun QrRemoteUploadScreen(
             .fillMaxSize()
             .background(pal.background)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 32.dp, vertical = 22.dp),
+            .padding(horizontal = 24.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -3105,7 +3115,7 @@ private fun QrRemoteUploadScreen(
             Text(
                 text = "QR ile Liste Yükle",
                 color = pal.textPrimary,
-                fontSize = 20.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
             )
             if (hasExistingPlaylists && !isLoadingPlaylist) {
@@ -3118,29 +3128,29 @@ private fun QrRemoteUploadScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .background(pal.card)
-                .border(1.dp, pal.borderMuted, RoundedCornerShape(16.dp))
-                .padding(20.dp),
+                .border(1.dp, pal.borderMuted, RoundedCornerShape(14.dp))
+                .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (isLoadingPlaylist) {
                 CircularProgressIndicator(
                     color = pal.accentBright,
                     strokeWidth = 3.dp,
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier.size(44.dp)
                 )
                 Text(
                     text = "Liste Yükleniyor...",
                     color = pal.accentBright,
-                    fontSize = 17.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = statusText ?: "Kanal ve içerik listesi sunucudan çekiliyor, lütfen bekleyin.",
                     color = pal.textPrimary,
-                    fontSize = 13.sp
+                    fontSize = 12.sp
                 )
             } else {
                 if (!statusText.isNullOrBlank()) {
@@ -3150,12 +3160,12 @@ private fun QrRemoteUploadScreen(
                             .clip(RoundedCornerShape(10.dp))
                             .background(pal.surface)
                             .border(1.dp, pal.accentBright.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                            .padding(12.dp)
+                            .padding(10.dp)
                     ) {
                         Text(
                             text = statusText,
                             color = pal.accentBright,
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -3164,10 +3174,10 @@ private fun QrRemoteUploadScreen(
                 if (qrBitmap != null && uploadUrl != null) {
                     Box(
                         modifier = Modifier
-                            .size(250.dp)
+                            .size(180.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color.White)
-                            .padding(14.dp),
+                            .padding(10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
@@ -3180,59 +3190,64 @@ private fun QrRemoteUploadScreen(
                     Text(
                         text = uploadUrl,
                         color = pal.accentBright,
-                        fontSize = 15.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )
 
                     Text(
                         text = "Telefon veya tabletini bu cihazla aynı Wi-Fi ağına bağla, kamerayla QR kodu okut ve açılan sayfadan Xtream bilgilerini veya .m3u / .m3u8 dosyanı gönder.",
                         color = pal.textSecondary,
-                        fontSize = 13.sp
+                        fontSize = 12.sp
                     )
                 } else {
                     Icon(
                         imageVector = Icons.Rounded.WifiOff,
                         contentDescription = null,
                         tint = pal.liveBadge,
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(38.dp)
                     )
                     Text(
                         text = "Yerel Wi-Fi Adresi Bulunamadı",
                         color = pal.textPrimary,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
+                        fontSize = 15.sp
                     )
                     Text(
                         text = "QR ile telefon/tabletten yükleme yapmak için cihazın Wi-Fi ağına bağlı olduğundan emin ol.",
                         color = pal.textSecondary,
-                        fontSize = 13.sp
+                        fontSize = 12.sp
                     )
                 }
 
-                Button(
-                    onClick = {
-                        localIp = JoeLocalIpHelper.detectLocalIp(context)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = pal.accentPrimary,
-                        contentColor = pal.textPrimary
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(imageVector = Icons.Rounded.Refresh, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Wi-Fi QR Kodunu Yenile", fontWeight = FontWeight.Bold)
-                }
+                    Button(
+                        onClick = {
+                            localIp = JoeLocalIpHelper.detectLocalIp(context)
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = pal.accentPrimary,
+                            contentColor = pal.textPrimary
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(imageVector = Icons.Rounded.Refresh, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("QR Yenile", fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
 
-                OutlinedButton(
-                    onClick = onManualAddClick,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(imageVector = Icons.Rounded.Add, contentDescription = null, tint = pal.accentBright)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Bu Cihazdan Elle Ekle", color = pal.textPrimary)
+                    OutlinedButton(
+                        onClick = onManualAddClick,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(imageVector = Icons.Rounded.Add, contentDescription = null, tint = pal.accentBright)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Elle Ekle", color = pal.textPrimary, maxLines = 1)
+                    }
                 }
             }
         }
@@ -3339,7 +3354,7 @@ private fun JoeLiteBrowserSection(
         }
         runCatching { cb?.onCustomViewHidden() }
         activity?.let { act ->
-            act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             WindowCompat.setDecorFitsSystemWindows(act.window, true)
             WindowInsetsControllerCompat(act.window, act.window.decorView).show(
                 WindowInsetsCompat.Type.systemBars()
@@ -3570,7 +3585,7 @@ private fun JoeLiteBrowserSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(pal.surface)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -3583,13 +3598,13 @@ private fun JoeLiteBrowserSection(
                         }
                     },
                     enabled = canGoBack || webView.canGoBack(),
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(32.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ArrowBack,
                         contentDescription = "Geri",
                         tint = if (canGoBack || webView.canGoBack()) pal.textPrimary else pal.textSecondary.copy(alpha = 0.4f),
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
 
@@ -3602,13 +3617,13 @@ private fun JoeLiteBrowserSection(
                         }
                     },
                     enabled = canGoForward || webView.canGoForward(),
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(32.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ArrowForward,
                         contentDescription = "İleri",
                         tint = if (canGoForward || webView.canGoForward()) pal.textPrimary else pal.textSecondary.copy(alpha = 0.4f),
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
 
@@ -3628,23 +3643,23 @@ private fun JoeLiteBrowserSection(
                         if (addressText.isNotEmpty()) {
                             IconButton(
                                 onClick = { addressText = "" },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(26.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = "Temizle",
                                     tint = pal.textSecondary,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
                             }
                         }
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { navigateToInput(addressText) }),
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(18.dp),
                     textStyle = LocalTextStyle.current.copy(
                         color = pal.textPrimary,
-                        fontSize = 13.sp
+                        fontSize = 12.sp
                     ),
                     modifier = Modifier.weight(1f)
                 )
@@ -3653,13 +3668,13 @@ private fun JoeLiteBrowserSection(
                     onClick = {
                         if (pageProgress < 100) webView.stopLoading() else webView.reload()
                     },
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(32.dp)
                 ) {
                     Icon(
                         imageVector = if (pageProgress < 100) Icons.Rounded.Close else Icons.Rounded.Refresh,
                         contentDescription = "Yenile",
                         tint = pal.accentBright,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -3680,7 +3695,7 @@ private fun JoeLiteBrowserSection(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(pal.card)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -3704,7 +3719,7 @@ private fun JoeLiteBrowserSection(
                         },
                         textStyle = LocalTextStyle.current.copy(
                             color = pal.textPrimary,
-                            fontSize = 13.sp
+                            fontSize = 12.sp
                         ),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
@@ -3712,7 +3727,7 @@ private fun JoeLiteBrowserSection(
 
                     IconButton(
                         onClick = { webView.findNext(false) },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(30.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowUp,
@@ -3723,7 +3738,7 @@ private fun JoeLiteBrowserSection(
 
                     IconButton(
                         onClick = { webView.findNext(true) },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(30.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
@@ -3738,7 +3753,7 @@ private fun JoeLiteBrowserSection(
                             findQuery = ""
                             webView.clearMatches()
                         },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(30.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
@@ -3760,7 +3775,7 @@ private fun JoeLiteBrowserSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(pal.surface)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -3770,7 +3785,7 @@ private fun JoeLiteBrowserSection(
                         .background(pal.accentPrimary.copy(alpha = 0.25f))
                         .border(1.dp, pal.accentBright, RoundedCornerShape(14.dp))
                         .clickable { showBookmarksDialog = true }
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -3800,7 +3815,7 @@ private fun JoeLiteBrowserSection(
                                 .background(pal.card)
                                 .border(1.dp, pal.borderMuted, RoundedCornerShape(14.dp))
                                 .clickable { navigateToInput(bm.url) }
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .padding(horizontal = 9.dp, vertical = 3.dp)
                         ) {
                             Text(
                                 text = bm.title,
@@ -3825,14 +3840,14 @@ private fun JoeLiteBrowserSection(
                                     showStreamsDialog = true
                                 }
                             }
-                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(14.dp)
                             )
                             Text(
                                 text = "(${detectedStreams.size})",
@@ -3847,13 +3862,13 @@ private fun JoeLiteBrowserSection(
                 Box {
                     IconButton(
                         onClick = { showMoreMenu = true },
-                        modifier = Modifier.size(30.dp)
+                        modifier = Modifier.size(28.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
                             contentDescription = "Menü",
                             tint = pal.textPrimary,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
@@ -4038,9 +4053,9 @@ private fun JoeLiteBrowserSection(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 280.dp)
+                        .heightIn(max = 240.dp)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (bookmarks.isEmpty()) {
                         Text(
@@ -4060,7 +4075,7 @@ private fun JoeLiteBrowserSection(
                                         showBookmarksDialog = false
                                         navigateToInput(bm.url)
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -4068,7 +4083,7 @@ private fun JoeLiteBrowserSection(
                                     Text(
                                         text = bm.title,
                                         color = pal.textPrimary,
-                                        fontSize = 13.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -4076,7 +4091,7 @@ private fun JoeLiteBrowserSection(
                                     Text(
                                         text = bm.url,
                                         color = pal.textSecondary,
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -4093,7 +4108,7 @@ private fun JoeLiteBrowserSection(
                                         imageVector = Icons.Rounded.DeleteOutline,
                                         contentDescription = "Sil",
                                         tint = pal.textSecondary,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(17.dp)
                                     )
                                 }
                             }
@@ -4142,9 +4157,9 @@ private fun JoeLiteBrowserSection(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 280.dp)
+                        .heightIn(max = 240.dp)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (history.isEmpty()) {
                         Text(
@@ -4164,7 +4179,7 @@ private fun JoeLiteBrowserSection(
                                         showHistoryDialog = false
                                         navigateToInput(entry.url)
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -4180,7 +4195,7 @@ private fun JoeLiteBrowserSection(
                                     Text(
                                         text = entry.url,
                                         color = pal.textSecondary,
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -4218,9 +4233,9 @@ private fun JoeLiteBrowserSection(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 260.dp)
+                        .heightIn(max = 240.dp)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     detectedStreams.forEachIndexed { idx, streamLink ->
                         Row(
@@ -4233,7 +4248,7 @@ private fun JoeLiteBrowserSection(
                                     showStreamsDialog = false
                                     launchStreamWithHeaders(streamLink)
                                 }
-                                .padding(10.dp),
+                                .padding(9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -4249,7 +4264,7 @@ private fun JoeLiteBrowserSection(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = "Oynat",
                                 tint = pal.accentBright,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                     }
@@ -4302,27 +4317,27 @@ private fun MediaDetailDialog(
         textContentColor = pal.textSecondary,
         title = {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 JoeNetworkPoster(
                     url = detailItem.posterUrl,
                     modifier = Modifier
-                        .width(74.dp)
-                        .height(106.dp)
+                        .width(64.dp)
+                        .height(92.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .border(1.dp, pal.borderMuted, RoundedCornerShape(8.dp))
                 )
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
                         text = detailItem.title,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
+                        fontSize = 15.sp,
                         color = pal.textPrimary,
-                        maxLines = 3,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     val badges = listOfNotNull(
@@ -4334,7 +4349,7 @@ private fun MediaDetailDialog(
                         Text(
                             text = badges.joinToString(" • "),
                             color = pal.accentBright,
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -4344,7 +4359,7 @@ private fun MediaDetailDialog(
                             text = genreText,
                             color = pal.textSecondary,
                             fontSize = 11.sp,
-                            maxLines = 2,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -4355,9 +4370,9 @@ private fun MediaDetailDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp)
+                    .heightIn(max = 220.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (isLoadingDetails) {
                     Row(
@@ -4366,7 +4381,7 @@ private fun MediaDetailDialog(
                     ) {
                         CircularProgressIndicator(
                             color = pal.accentBright,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp
                         )
                         Text(
@@ -4382,15 +4397,15 @@ private fun MediaDetailDialog(
                         if (isLoadingDetails) "" else "Sunucu bu içerik için özet metni sağlamıyor."
                     },
                     color = pal.textPrimary.copy(alpha = 0.9f),
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
                 )
 
                 if (detailItem.director.isNotBlank()) {
                     Text(
                         text = "Yönetmen: ${detailItem.director}",
                         color = pal.textSecondary,
-                        fontSize = 12.sp
+                        fontSize = 11.sp
                     )
                 }
 
@@ -4398,19 +4413,19 @@ private fun MediaDetailDialog(
                     Text(
                         text = "Oyuncular: ${detailItem.cast}",
                         color = pal.textSecondary,
-                        fontSize = 12.sp,
-                        maxLines = 3,
+                        fontSize = 11.sp,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 if (detailItem.category == MediaCategory.SERIES && !isLoadingDetails) {
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = "Bölümler (${episodes.size})",
                         color = pal.textPrimary,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
+                        fontSize = 13.sp
                     )
                     if (episodes.isEmpty()) {
                         Text(
@@ -4427,7 +4442,7 @@ private fun MediaDetailDialog(
                                     .background(pal.surface)
                                     .border(1.dp, pal.borderMuted, RoundedCornerShape(8.dp))
                                     .clickable { onPlayEpisode(detailItem, episodes, idx) }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -4621,7 +4636,7 @@ fun JoeVideoPlayerScreen(
     fun exitFullScreenAndClose() {
         releasePlayerNow()
         activity?.let { act ->
-            act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             WindowCompat.setDecorFitsSystemWindows(act.window, true)
             WindowInsetsControllerCompat(act.window, act.window.decorView).show(
                 WindowInsetsCompat.Type.systemBars()
@@ -4770,7 +4785,7 @@ fun JoeVideoPlayerScreen(
             releasePlayerNow()
             exoPlayer.release()
             activity?.let { act ->
-                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 WindowCompat.setDecorFitsSystemWindows(act.window, true)
                 WindowInsetsControllerCompat(act.window, act.window.decorView).show(
                     WindowInsetsCompat.Type.systemBars()
@@ -4957,7 +4972,7 @@ fun JoeVideoPlayerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
-                        .padding(horizontal = 28.dp, vertical = 20.dp),
+                        .padding(horizontal = 24.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -4985,17 +5000,17 @@ fun JoeVideoPlayerScreen(
                                 text = currentChannel.title,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 20.sp,
+                                fontSize = 18.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                         if (currentChannel.subtitle.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = currentChannel.subtitle,
                                 color = pal.textSecondary,
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -5007,12 +5022,12 @@ fun JoeVideoPlayerScreen(
                             .clip(RoundedCornerShape(8.dp))
                             .background(pal.card.copy(alpha = 0.85f))
                             .border(1.dp, pal.borderMuted, RoundedCornerShape(8.dp))
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
                         Text(
                             text = if (isLiveMode) "▲▼ Anında Kanal • GERİ Çıkış" else "◀▶ 10sn Sar • GERİ Çıkış",
                             color = pal.accentBright,
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -5022,8 +5037,8 @@ fun JoeVideoPlayerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
-                        .padding(horizontal = 28.dp, vertical = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(horizontal = 24.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (!isLiveMode && durationMs > 0L) {
                         Row(
@@ -5034,7 +5049,7 @@ fun JoeVideoPlayerScreen(
                             Text(
                                 text = formatDuration(currentPosMs),
                                 color = Color.White,
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             LinearProgressIndicator(
@@ -5049,7 +5064,7 @@ fun JoeVideoPlayerScreen(
                             Text(
                                 text = formatDuration(durationMs),
                                 color = pal.textSecondary,
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -5057,7 +5072,7 @@ fun JoeVideoPlayerScreen(
 
                     LazyRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         item {
@@ -5201,8 +5216,8 @@ fun JoeVideoPlayerScreen(
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = 24.dp, top = 64.dp, bottom = 84.dp)
-                .width(320.dp)
+                .padding(start = 20.dp, top = 54.dp, bottom = 70.dp)
+                .width(300.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -5210,8 +5225,8 @@ fun JoeVideoPlayerScreen(
                     .clip(RoundedCornerShape(14.dp))
                     .background(pal.surface.copy(alpha = 0.98f))
                     .border(2.dp, pal.accentBright, RoundedCornerShape(14.dp))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -5221,9 +5236,9 @@ fun JoeVideoPlayerScreen(
                     Text(
                         text = "KANAL LİSTESİ (${channels.size})",
                         color = pal.accentBright,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp)
+                        modifier = Modifier.padding(horizontal = 4.dp)
                     )
                     Text(
                         text = "GERİ: Kapat",
@@ -5234,7 +5249,7 @@ fun JoeVideoPlayerScreen(
                 LazyColumn(
                     state = channelListState,
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     itemsIndexed(channels, key = { _, item -> item.id }) { idx, item ->
                         val isCurrent = item.id == currentChannel.id
@@ -5266,22 +5281,22 @@ fun JoeVideoPlayerScreen(
                                     showChannelDrawer = false
                                     interactionTick++
                                 }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
                                 text = "${idx + 1}",
                                 color = if (focused || isCurrent) Color.White else pal.textSecondary,
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.width(32.dp)
+                                modifier = Modifier.width(28.dp)
                             )
                             Text(
                                 text = item.title,
                                 color = Color.White,
                                 fontWeight = if (focused || isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                fontSize = 14.sp,
+                                fontSize = 13.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
@@ -5328,20 +5343,20 @@ private fun TvPlayerActionButton(
             .onFocusChanged { focused = it.isFocused }
             .focusable(enabled = enabled)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
             tint = if (enabled) Color.White else pal.textSecondary,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(18.dp)
         )
         Text(
             text = label,
             color = if (enabled) Color.White else pal.textSecondary,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             fontWeight = if (focused || isPrimary) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1
         )
@@ -5362,15 +5377,15 @@ private fun PlaylistManagementSection(
     val pal = LocalJoePalette.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Listelerim",
                     color = pal.textPrimary,
-                    fontSize = 18.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Row(
@@ -5411,8 +5426,8 @@ private fun PlaylistManagementSection(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
                             text = "Kayıtlı Liste Bulunmuyor",
@@ -5423,7 +5438,7 @@ private fun PlaylistManagementSection(
                         Text(
                             text = "QR ile Gönder düğmesine basıp telefon veya tabletten Xtream bilgilerini ya da .m3u / .m3u8 dosyanı gönderebilirsin.",
                             color = pal.textSecondary,
-                            fontSize = 13.sp
+                            fontSize = 12.sp
                         )
                     }
                 }
@@ -5436,11 +5451,11 @@ private fun PlaylistManagementSection(
                         .fillMaxWidth()
                         .tvFocusableCard(
                             onClick = { onSelectPlaylist(item.id) },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(12.dp),
                             selectedColor = if (isActive) pal.accentPrimary.copy(alpha = 0.14f) else null
                         )
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -5455,7 +5470,7 @@ private fun PlaylistManagementSection(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(pal.borderMuted)
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     text = item.type.label,
@@ -5470,7 +5485,7 @@ private fun PlaylistManagementSection(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(pal.accentPrimary)
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
                                     Text(
                                         text = "AKTİF",
@@ -5486,22 +5501,24 @@ private fun PlaylistManagementSection(
                             IconButton(
                                 onClick = { onRefreshPlaylist(item.id) },
                                 enabled = !isRefreshing,
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
                                     contentDescription = "Güncelle",
-                                    tint = if (isRefreshing) pal.textSecondary else pal.accentBright
+                                    tint = if (isRefreshing) pal.textSecondary else pal.accentBright,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                             IconButton(
                                 onClick = { onDeletePlaylist(item.id) },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
                                     contentDescription = "Sil",
-                                    tint = pal.textSecondary
+                                    tint = pal.textSecondary,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -5511,7 +5528,7 @@ private fun PlaylistManagementSection(
                         text = item.name,
                         color = pal.textPrimary,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
+                        fontSize = 15.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -5519,7 +5536,7 @@ private fun PlaylistManagementSection(
                     Text(
                         text = item.serverUrl,
                         color = pal.textSecondary,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -5560,7 +5577,13 @@ private fun AddPlaylistDialog(
             Text(text = "Yeni Liste Ekle", fontWeight = FontWeight.Bold)
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 260.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -5578,7 +5601,7 @@ private fun AddPlaylistDialog(
                                     RoundedCornerShape(8.dp)
                                 )
                                 .clickable { selectedType = type }
-                                .padding(vertical = 8.dp),
+                                .padding(vertical = 7.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
