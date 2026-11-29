@@ -242,7 +242,7 @@ object JoeOfflineQrGenerator {
         return rem
     }
 
-    fun generateBitmap(content: String, pixelSize: Int = 560): Bitmap {
+    fun generateBitmap(content: String, pixelSize: Int = 600): Bitmap {
         val rawBytes = content.toByteArray(StandardCharsets.UTF_8)
         val useV3 = rawBytes.size > 32
         val version = if (useV3) 3 else 2
@@ -288,13 +288,14 @@ object JoeOfflineQrGenerator {
             }
         }
 
+        // ECC L (01) + Mask 0 (000) -> BCH + Mask 0x5412 = 0x77C4 (MSB first yerleştirme)
         placeFormatInfo(matrix, size, 0x77C4)
 
         val quietZone = 4
         val totalModules = size + quietZone * 2
-        val modulePx = (pixelSize / totalModules).coerceAtLeast(8)
+        val modulePx = (pixelSize / totalModules).coerceAtLeast(10)
         val finalSize = totalModules * modulePx
-        val bmp = Bitmap.createBitmap(finalSize, finalSize, Bitmap.Config.RGB_565)
+        val bmp = Bitmap.createBitmap(finalSize, finalSize, Bitmap.Config.ARGB_8888)
 
         for (py in 0 until finalSize) {
             val my = (py / modulePx) - quietZone
@@ -313,7 +314,7 @@ object JoeOfflineQrGenerator {
 
     private fun buildDataCodewords(payload: List<Byte>, targetCount: Int): IntArray {
         val bits = ArrayList<Int>(targetCount * 8)
-        bits.addAll(listOf(0, 1, 0, 0))
+        bits.addAll(listOf(0, 1, 0, 0)) // Byte mode
         val len = payload.size
         for (b in 7 downTo 0) {
             bits.add((len shr b) and 1)
@@ -450,25 +451,23 @@ object JoeOfflineQrGenerator {
     }
 
     private fun placeFormatInfo(matrix: Array<BooleanArray>, size: Int, formatBits: Int) {
-        for (i in 0..5) {
-            val bit = ((formatBits shr i) and 1) == 1
-            matrix[8][i] = bit
-        }
-        matrix[8][7] = ((formatBits shr 6) and 1) == 1
-        matrix[8][8] = ((formatBits shr 7) and 1) == 1
-        matrix[7][8] = ((formatBits shr 8) and 1) == 1
-        for (i in 9..14) {
-            val bit = ((formatBits shr i) and 1) == 1
-            matrix[14 - i][8] = bit
-        }
-
-        for (i in 0..7) {
-            val bit = ((formatBits shr i) and 1) == 1
-            matrix[size - 1 - i][8] = bit
-        }
-        for (i in 8..14) {
-            val bit = ((formatBits shr i) and 1) == 1
-            matrix[8][size - 15 + i] = bit
+        val topLeftCoords = listOf(
+            8 to 0, 8 to 1, 8 to 2, 8 to 3, 8 to 4, 8 to 5,
+            8 to 7, 8 to 8, 7 to 8,
+            5 to 8, 4 to 8, 3 to 8, 2 to 8, 1 to 8, 0 to 8
+        )
+        val otherCoords = listOf(
+            (size - 1) to 8, (size - 2) to 8, (size - 3) to 8, (size - 4) to 8,
+            (size - 5) to 8, (size - 6) to 8, (size - 7) to 8,
+            8 to (size - 8), 8 to (size - 7), 8 to (size - 6), 8 to (size - 5),
+            8 to (size - 4), 8 to (size - 3), 8 to (size - 2), 8 to (size - 1)
+        )
+        for (idx in 0..14) {
+            val bit = ((formatBits shr (14 - idx)) and 1) == 1
+            val (r1, c1) = topLeftCoords[idx]
+            val (r2, c2) = otherCoords[idx]
+            matrix[r1][c1] = bit
+            matrix[r2][c2] = bit
         }
     }
 }
@@ -2268,7 +2267,7 @@ private fun QrRemoteUploadScreen(
 
     val uploadUrl = localIp?.let { "http://$it:8765" }
     val qrBitmap by remember(uploadUrl) {
-        mutableStateOf(uploadUrl?.let { JoeOfflineQrGenerator.generateBitmap(it, 560) })
+        mutableStateOf(uploadUrl?.let { JoeOfflineQrGenerator.generateBitmap(it, 600) })
     }
 
     Column(
