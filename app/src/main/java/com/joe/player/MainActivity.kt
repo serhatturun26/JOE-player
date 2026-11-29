@@ -2672,6 +2672,8 @@ private fun TvFourColumnGuideLayout(
 ) {
     val pal = LocalJoePalette.current
     val context = LocalContext.current
+    val firstChannelItemFocus = remember { FocusRequester() }
+    val previewActionFocus = remember { FocusRequester() }
 
     val miniPlayer = remember {
         val dataSourceFactory = DefaultHttpDataSource.Factory()
@@ -2692,8 +2694,7 @@ private fun TvFourColumnGuideLayout(
     LaunchedEffect(previewItem?.id, previewItem?.streamUrl) {
         val item = previewItem
         if (item != null && item.category == MediaCategory.LIVE && item.streamUrl.isNotBlank()) {
-            miniPlayer.stop()
-            miniPlayer.clearMediaItems()
+            delay(250L)
             miniPlayer.setMediaItem(MediaItem.fromUri(item.streamUrl))
             miniPlayer.prepare()
             miniPlayer.playWhenReady = true
@@ -2701,6 +2702,13 @@ private fun TvFourColumnGuideLayout(
             miniPlayer.playWhenReady = false
             miniPlayer.stop()
             miniPlayer.clearMediaItems()
+        }
+    }
+
+    LaunchedEffect(selectedTab, selectedCategory, items.isNotEmpty()) {
+        if (items.isNotEmpty()) {
+            delay(120L)
+            runCatching { firstChannelItemFocus.requestFocus() }
         }
     }
 
@@ -2876,6 +2884,9 @@ private fun TvFourColumnGuideLayout(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .then(
+                                    if (index == 0) Modifier.focusRequester(firstChannelItemFocus) else Modifier
+                                )
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(
                                     when {
@@ -2897,6 +2908,15 @@ private fun TvFourColumnGuideLayout(
                                     rowFocused = state.isFocused
                                     if (state.isFocused) {
                                         onFocusOrSelectItem(item)
+                                    }
+                                }
+                                .onPreviewKeyEvent { keyEvent ->
+                                    if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.DirectionRight) {
+                                        onFocusOrSelectItem(item)
+                                        runCatching { previewActionFocus.requestFocus() }
+                                        true
+                                    } else {
+                                        false
                                     }
                                 }
                                 .focusable()
@@ -3027,7 +3047,10 @@ private fun TvFourColumnGuideLayout(
                         contentColor = pal.textPrimary
                     ),
                     shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(previewActionFocus)
+                        .focusable()
                 ) {
                     Icon(imageVector = Icons.Rounded.PlayArrow, contentDescription = null)
                     Spacer(modifier = Modifier.width(6.dp))
