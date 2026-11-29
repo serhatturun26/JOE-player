@@ -106,16 +106,84 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
+enum class JoeAccentTheme(
+    val label: String,
+    val primary: Color,
+    val bright: Color
+) {
+    OCEAN("Okyanus", Color(0xFF0284C7), Color(0xFF38BDF8)),
+    EMERALD("Zümrüt", Color(0xFF059669), Color(0xFF34D399)),
+    AMBER("Kehribar", Color(0xFFD97706), Color(0xFFFBBF24))
+}
+
+data class JoeUiPalette(
+    val background: Color,
+    val surface: Color,
+    val card: Color,
+    val accentPrimary: Color,
+    val accentBright: Color,
+    val borderMuted: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val liveBadge: Color
+)
+
 object JoeColors {
-    val BackgroundDark = Color(0xFF1D2E36)
-    val SurfaceDark = Color(0xFF152228)
-    val CardDark = Color(0xFF263B45)
-    val RedPrimary = Color(0xFF0088CC)
-    val RedBright = Color(0xFF29B6F6)
-    val RedMuted = Color(0xFF334E5C)
-    val TextPrimary = Color(0xFFF1F5F7)
-    val TextSecondary = Color(0xFF9EB3BD)
-    val LiveBadge = Color(0xFFE53935)
+    val BackgroundDark = Color(0xFF131D24)
+    val SurfaceDark = Color(0xFF0D1419)
+    val CardDark = Color(0xFF1B2933)
+    val RedPrimary = Color(0xFF0284C7)
+    val RedBright = Color(0xFF38BDF8)
+    val RedMuted = Color(0xFF2B3F4E)
+    val TextPrimary = Color(0xFFF4F7F9)
+    val TextSecondary = Color(0xFF9BB0BE)
+    val LiveBadge = Color(0xFFEF4444)
+
+    fun palette(theme: JoeAccentTheme): JoeUiPalette = JoeUiPalette(
+        background = BackgroundDark,
+        surface = SurfaceDark,
+        card = CardDark,
+        accentPrimary = theme.primary,
+        accentBright = theme.bright,
+        borderMuted = RedMuted,
+        textPrimary = TextPrimary,
+        textSecondary = TextSecondary,
+        liveBadge = LiveBadge
+    )
+}
+
+val LocalJoePalette = compositionLocalOf { JoeColors.palette(JoeAccentTheme.OCEAN) }
+
+object JoeUiPrefs {
+    private const val PREFS_NAME = "joe_ui_prefs"
+    private const val KEY_THEME = "accent_theme"
+    private const val KEY_COMPACT = "compact_list"
+
+    fun loadTheme(context: Context): JoeAccentTheme {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_THEME, JoeAccentTheme.OCEAN.name)
+        return runCatching { JoeAccentTheme.valueOf(raw.orEmpty()) }
+            .getOrDefault(JoeAccentTheme.OCEAN)
+    }
+
+    fun saveTheme(context: Context, theme: JoeAccentTheme) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_THEME, theme.name)
+            .apply()
+    }
+
+    fun loadCompactList(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_COMPACT, false)
+    }
+
+    fun saveCompactList(context: Context, compact: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_COMPACT, compact)
+            .apply()
+    }
 }
 
 object JoeImageCache {
@@ -159,6 +227,7 @@ fun JoeNetworkPoster(
     modifier: Modifier = Modifier,
     fallbackIcon: ImageVector = Icons.Rounded.PlayCircleFilled
 ) {
+    val pal = LocalJoePalette.current
     var imageBitmap by remember(url) { mutableStateOf<ImageBitmap?>(null) }
 
     LaunchedEffect(url) {
@@ -166,7 +235,7 @@ fun JoeNetworkPoster(
     }
 
     Box(
-        modifier = modifier.background(JoeColors.SurfaceDark),
+        modifier = modifier.background(pal.surface),
         contentAlignment = Alignment.Center
     ) {
         if (imageBitmap != null) {
@@ -180,7 +249,7 @@ fun JoeNetworkPoster(
             Icon(
                 imageVector = fallbackIcon,
                 contentDescription = null,
-                tint = JoeColors.RedBright,
+                tint = pal.accentBright,
                 modifier = Modifier.size(36.dp)
             )
         }
@@ -288,7 +357,6 @@ object JoeOfflineQrGenerator {
             }
         }
 
-        // ECC L (01) + Mask 0 (000) -> BCH + Mask 0x5412 = 0x77C4 (MSB first yerleştirme)
         placeFormatInfo(matrix, size, 0x77C4)
 
         val quietZone = 4
@@ -314,7 +382,7 @@ object JoeOfflineQrGenerator {
 
     private fun buildDataCodewords(payload: List<Byte>, targetCount: Int): IntArray {
         val bits = ArrayList<Int>(targetCount * 8)
-        bits.addAll(listOf(0, 1, 0, 0)) // Byte mode
+        bits.addAll(listOf(0, 1, 0, 0))
         val len = payload.size
         for (b in 7 downTo 0) {
             bits.add((len shr b) and 1)
@@ -1661,31 +1729,34 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            JoeAppTheme {
-                JoeMainScreen()
-            }
+            JoeMainScreen()
         }
     }
 }
 
 @Composable
-fun JoeAppTheme(content: @Composable () -> Unit) {
+fun JoeAppTheme(
+    palette: JoeUiPalette = JoeColors.palette(JoeAccentTheme.OCEAN),
+    content: @Composable () -> Unit
+) {
     val colorScheme = darkColorScheme(
-        primary = JoeColors.RedPrimary,
-        onPrimary = JoeColors.TextPrimary,
-        secondary = JoeColors.RedBright,
-        background = JoeColors.BackgroundDark,
-        onBackground = JoeColors.TextPrimary,
-        surface = JoeColors.SurfaceDark,
-        onSurface = JoeColors.TextPrimary,
-        surfaceVariant = JoeColors.CardDark,
-        onSurfaceVariant = JoeColors.TextSecondary
+        primary = palette.accentPrimary,
+        onPrimary = palette.textPrimary,
+        secondary = palette.accentBright,
+        background = palette.background,
+        onBackground = palette.textPrimary,
+        surface = palette.surface,
+        onSurface = palette.textPrimary,
+        surfaceVariant = palette.card,
+        onSurfaceVariant = palette.textSecondary
     )
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        content = content
-    )
+    CompositionLocalProvider(LocalJoePalette provides palette) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            content = content
+        )
+    }
 }
 
 private fun filterTabItems(
@@ -1717,521 +1788,251 @@ fun JoeMainScreen() {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    var playlists by remember { mutableStateOf(JoePlaylistStorage.loadPlaylists(context)) }
-    var activePlaylistId by remember { mutableStateOf(JoePlaylistStorage.getActivePlaylistId(context)) }
+    var accentTheme by remember { mutableStateOf(JoeUiPrefs.loadTheme(context)) }
+    var compactList by remember { mutableStateOf(JoeUiPrefs.loadCompactList(context)) }
+    val palette = remember(accentTheme) { JoeColors.palette(accentTheme) }
 
-    val activePlaylist = remember(playlists, activePlaylistId) {
-        playlists.find { it.id == activePlaylistId } ?: playlists.firstOrNull()
-    }
+    JoeAppTheme(palette = palette) {
+        var playlists by remember { mutableStateOf(JoePlaylistStorage.loadPlaylists(context)) }
+        var activePlaylistId by remember { mutableStateOf(JoePlaylistStorage.getActivePlaylistId(context)) }
 
-    var allItems by remember { mutableStateOf<List<JoeChannelItem>>(emptyList()) }
-
-    LaunchedEffect(activePlaylist?.id) {
-        allItems = if (activePlaylist != null) {
-            JoePlaylistStorage.loadCachedItems(context, activePlaylist.id)
-        } else {
-            emptyList()
+        val activePlaylist = remember(playlists, activePlaylistId) {
+            playlists.find { it.id == activePlaylistId } ?: playlists.firstOrNull()
         }
-    }
 
-    var isRefreshing by remember { mutableStateOf(false) }
-    var statusMessage by remember { mutableStateOf<String?>(null) }
+        var allItems by remember { mutableStateOf<List<JoeChannelItem>>(emptyList()) }
 
-    var selectedTab by remember { mutableStateOf(JoeTab.LIVE) }
-    var showQrUploadScreen by remember { mutableStateOf(playlists.isEmpty()) }
-    var selectedCategory by remember { mutableStateOf("Tümü") }
-    var categorySearchQuery by remember { mutableStateOf("") }
-    var detailTarget by remember { mutableStateOf<JoeChannelItem?>(null) }
-    var playbackSession by remember { mutableStateOf<JoePlaybackSession?>(null) }
-    var showAddPlaylistDialog by remember { mutableStateOf(false) }
-    var isBrowserFullscreen by remember { mutableStateOf(false) }
-
-    fun nowFormatted(): String {
-        return SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
-    }
-
-    fun refreshPlaylist(playlist: JoePlaylist, switchToLiveOnSuccess: Boolean = false) {
-        if (isRefreshing) return
-        isRefreshing = true
-        statusMessage = "\"${playlist.name}\" güncelleniyor..."
-
-        coroutineScope.launch {
-            val result = JoePlaylistFetcher.fetchAndParse(playlist)
-            result.onSuccess { fetchedItems ->
-                JoePlaylistStorage.saveCachedItems(context, playlist.id, fetchedItems)
-                val updatedList = playlists.map {
-                    if (it.id == playlist.id) it.copy(lastUpdated = nowFormatted()) else it
-                }
-                playlists = updatedList
-                JoePlaylistStorage.savePlaylists(context, updatedList)
-
-                if (activePlaylist?.id == playlist.id || activePlaylistId == playlist.id) {
-                    allItems = fetchedItems
-                    selectedCategory = "Tümü"
-                    categorySearchQuery = ""
-                }
-                statusMessage = "${fetchedItems.size} içerik yüklendi."
-                if (switchToLiveOnSuccess) {
-                    showQrUploadScreen = false
-                    selectedTab = JoeTab.LIVE
-                }
-            }.onFailure { err ->
-                statusMessage = err.message ?: "Liste güncellenemedi."
-            }
-            isRefreshing = false
-        }
-    }
-
-    fun addPlaylist(newPlaylist: JoePlaylist, switchToLive: Boolean = true) {
-        val updated = playlists + newPlaylist
-        playlists = updated
-        JoePlaylistStorage.savePlaylists(context, updated)
-        activePlaylistId = newPlaylist.id
-        JoePlaylistStorage.setActivePlaylistId(context, newPlaylist.id)
-        refreshPlaylist(newPlaylist, switchToLiveOnSuccess = switchToLive)
-    }
-
-    val currentAddPlaylistRef = rememberUpdatedState { payload: RemotePlaylistPayload ->
-        addPlaylist(
-            JoePlaylist(
-                id = UUID.randomUUID().toString(),
-                name = payload.name,
-                type = payload.type,
-                serverUrl = payload.serverUrl,
-                username = payload.username,
-                password = payload.password,
-                lastUpdated = nowFormatted()
-            ),
-            switchToLive = true
-        )
-    }
-
-    val qrServer = remember {
-        JoeRemoteUploadServer(
-            context = context,
-            port = 8765,
-            onPlaylistReceived = { payload ->
-                val handler = currentAddPlaylistRef.value
-                android.os.Handler(context.mainLooper).post {
-                    handler(payload)
-                }
-            }
-        )
-    }
-
-    DisposableEffect(qrServer) {
-        qrServer.start()
-        onDispose {
-            qrServer.stop()
-        }
-    }
-
-    LaunchedEffect(selectedTab) {
-        if (selectedTab != JoeTab.BROWSER) {
-            isBrowserFullscreen = false
-        }
-        if (selectedTab != JoeTab.PLAYLISTS) {
-            showQrUploadScreen = false
-        }
-    }
-
-    var allTabCategories by remember { mutableStateOf<List<String>>(emptyList()) }
-    var liveChannels by remember { mutableStateOf<List<JoeChannelItem>>(emptyList()) }
-    var movieItems by remember { mutableStateOf<List<JoeChannelItem>>(emptyList()) }
-    var seriesItems by remember { mutableStateOf<List<JoeChannelItem>>(emptyList()) }
-
-    LaunchedEffect(allItems, selectedTab, selectedCategory, categorySearchQuery) {
-        withContext(Dispatchers.Default) {
-            val targetCat = when (selectedTab) {
-                JoeTab.LIVE -> MediaCategory.LIVE
-                JoeTab.MOVIES -> MediaCategory.MOVIE
-                JoeTab.SERIES -> MediaCategory.SERIES
-                JoeTab.BROWSER, JoeTab.PLAYLISTS -> null
-            }
-            val cats = if (targetCat == null) {
-                emptyList()
-            } else {
-                val groups = allItems.asSequence()
-                    .filter { it.category == targetCat }
-                    .map { it.group }
-                    .filter { it.isNotBlank() }
-                    .distinct()
-                    .toList()
-                listOf("Tümü") + groups
-            }
-            val filteredLive = if (selectedTab == JoeTab.LIVE) {
-                filterTabItems(allItems, MediaCategory.LIVE, selectedCategory, categorySearchQuery)
+        LaunchedEffect(activePlaylist?.id) {
+            allItems = if (activePlaylist != null) {
+                JoePlaylistStorage.loadCachedItems(context, activePlaylist.id)
             } else {
                 emptyList()
             }
-            val filteredMovies = if (selectedTab == JoeTab.MOVIES) {
-                filterTabItems(allItems, MediaCategory.MOVIE, selectedCategory, categorySearchQuery)
-            } else {
-                emptyList()
-            }
-            val filteredSeries = if (selectedTab == JoeTab.SERIES) {
-                filterTabItems(allItems, MediaCategory.SERIES, selectedCategory, categorySearchQuery)
-            } else {
-                emptyList()
-            }
-
-            withContext(Dispatchers.Main) {
-                allTabCategories = cats
-                if (selectedTab == JoeTab.LIVE) liveChannels = filteredLive
-                if (selectedTab == JoeTab.MOVIES) movieItems = filteredMovies
-                if (selectedTab == JoeTab.SERIES) seriesItems = filteredSeries
-            }
         }
-    }
 
-    val filteredCategories by remember(allTabCategories, categorySearchQuery) {
-        derivedStateOf {
-            val q = categorySearchQuery.trim()
-            if (q.isEmpty()) {
-                allTabCategories
-            } else {
-                val matched = allTabCategories.filter {
-                    it == "Tümü" || it.contains(q, ignoreCase = true)
-                }
-                if (matched.isEmpty()) listOf("Tümü") else matched
-            }
+        var isRefreshing by remember { mutableStateOf(false) }
+        var statusMessage by remember { mutableStateOf<String?>(null) }
+
+        var selectedTab by remember { mutableStateOf(JoeTab.LIVE) }
+        var showQrUploadScreen by remember { mutableStateOf(playlists.isEmpty()) }
+        var selectedCategory by remember { mutableStateOf("Tümü") }
+        var categorySearchQuery by remember { mutableStateOf("") }
+        var detailTarget by remember { mutableStateOf<JoeChannelItem?>(null) }
+        var playbackSession by remember { mutableStateOf<JoePlaybackSession?>(null) }
+        var showAddPlaylistDialog by remember { mutableStateOf(false) }
+        var isBrowserFullscreen by remember { mutableStateOf(false) }
+
+        fun nowFormatted(): String {
+            return SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
         }
-    }
 
-    fun startStream(
-        item: JoeChannelItem,
-        url: String,
-        episodes: List<JoeEpisodeItem> = emptyList(),
-        episodeIndex: Int = -1,
-        refererUrl: String = "",
-        userAgent: String = "",
-        cookieHeader: String = "",
-        returnToBrowserOnClose: Boolean = false
-    ) {
-        if (url.isNotBlank()) {
-            isBrowserFullscreen = false
-            playbackSession = JoePlaybackSession(
-                channel = item,
-                streamUrl = url,
-                episodes = episodes,
-                currentEpisodeIndex = episodeIndex,
-                refererUrl = refererUrl,
-                userAgent = userAgent,
-                cookieHeader = cookieHeader,
-                returnToBrowserOnClose = returnToBrowserOnClose
-            )
-        }
-    }
+        fun refreshPlaylist(playlist: JoePlaylist, switchToLiveOnSuccess: Boolean = false) {
+            if (isRefreshing) return
+            isRefreshing = true
+            statusMessage = "\"${playlist.name}\" güncelleniyor..."
 
-    fun deletePlaylist(id: String) {
-        val updated = playlists.filterNot { it.id == id }
-        playlists = updated
-        JoePlaylistStorage.savePlaylists(context, updated)
-        JoePlaylistStorage.deleteCachedItems(context, id)
-        if (activePlaylistId == id) {
-            val nextId = updated.firstOrNull()?.id
-            activePlaylistId = nextId
-            JoePlaylistStorage.setActivePlaylistId(context, nextId)
-        }
-    }
-
-    fun selectActivePlaylist(id: String) {
-        activePlaylistId = id
-        JoePlaylistStorage.setActivePlaylistId(context, id)
-        showQrUploadScreen = false
-        selectedCategory = "Tümü"
-        categorySearchQuery = ""
-        coroutineScope.launch {
-            val cached = JoePlaylistStorage.loadCachedItems(context, id)
-            allItems = cached
-            if (cached.isEmpty()) {
-                playlists.find { it.id == id }?.let { refreshPlaylist(it) }
-            }
-        }
-    }
-
-    playbackSession?.let { session ->
-        JoeVideoPlayerScreen(
-            session = session,
-            channels = liveChannels,
-            onSelectChannel = { newChannel -> startStream(newChannel, newChannel.streamUrl) },
-            onSelectEpisode = { targetIndex, baseSeries, epList ->
-                val ep = epList.getOrNull(targetIndex)
-                if (ep != null) {
-                    val playMeta = baseSeries.copy(
-                        title = "${baseSeries.title} - ${ep.title}",
-                        subtitle = baseSeries.group
-                    )
-                    startStream(
-                        item = playMeta,
-                        url = ep.streamUrl,
-                        episodes = epList,
-                        episodeIndex = targetIndex
-                    )
-                }
-            },
-            onClosePlayer = {
-                val shouldReturnBrowser = session.returnToBrowserOnClose
-                playbackSession = null
-                if (shouldReturnBrowser) {
-                    selectedTab = JoeTab.BROWSER
-                }
-            }
-        )
-        return
-    }
-
-    if (showQrUploadScreen) {
-        QrRemoteUploadScreen(
-            hasExistingPlaylists = playlists.isNotEmpty(),
-            onBackToApp = { showQrUploadScreen = false },
-            onManualAddClick = { showAddPlaylistDialog = true }
-        )
-        if (showAddPlaylistDialog) {
-            AddPlaylistDialog(
-                onDismiss = { showAddPlaylistDialog = false },
-                onSave = { name, type, url, user, pass ->
-                    addPlaylist(
-                        JoePlaylist(
-                            id = UUID.randomUUID().toString(),
-                            name = name.trim(),
-                            type = type,
-                            serverUrl = url.trim(),
-                            username = user.trim(),
-                            password = pass.trim(),
-                            lastUpdated = nowFormatted()
-                        ),
-                        switchToLive = true
-                    )
-                    showAddPlaylistDialog = false
-                }
-            )
-        }
-        return
-    }
-
-    val hideChromeForBrowserFullscreen = selectedTab == JoeTab.BROWSER && isBrowserFullscreen
-
-    Scaffold(
-        containerColor = JoeColors.BackgroundDark,
-        topBar = {
-            if (selectedTab != JoeTab.BROWSER && !hideChromeForBrowserFullscreen) {
-                JoeTopBar(
-                    activePlaylistName = activePlaylist?.name,
-                    isRefreshing = isRefreshing,
-                    onRefreshClick = {
-                        activePlaylist?.let { refreshPlaylist(it) }
+            coroutineScope.launch {
+                val result = JoePlaylistFetcher.fetchAndParse(playlist)
+                result.onSuccess { fetchedItems ->
+                    JoePlaylistStorage.saveCachedItems(context, playlist.id, fetchedItems)
+                    val updatedList = playlists.map {
+                        if (it.id == playlist.id) it.copy(lastUpdated = nowFormatted()) else it
                     }
-                )
-            }
-        },
-        bottomBar = {
-            if (!hideChromeForBrowserFullscreen) {
-                JoeBottomBar(
-                    selectedTab = selectedTab,
-                    onSelectTab = {
-                        selectedTab = it
+                    playlists = updatedList
+                    JoePlaylistStorage.savePlaylists(context, updatedList)
+
+                    if (activePlaylist?.id == playlist.id || activePlaylistId == playlist.id) {
+                        allItems = fetchedItems
                         selectedCategory = "Tümü"
                         categorySearchQuery = ""
                     }
-                )
-            }
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(if (hideChromeForBrowserFullscreen) PaddingValues(0.dp) else innerPadding)
-                .background(JoeColors.BackgroundDark)
-        ) {
-            if (!hideChromeForBrowserFullscreen) {
-                statusMessage?.let { msg ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(JoeColors.RedMuted)
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = msg,
-                            color = JoeColors.TextPrimary,
-                            fontSize = 12.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Kapat",
-                            tint = JoeColors.TextPrimary,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clickable { statusMessage = null }
-                        )
+                    statusMessage = "${fetchedItems.size} içerik hazır."
+                    if (switchToLiveOnSuccess) {
+                        showQrUploadScreen = false
+                        selectedTab = JoeTab.LIVE
                     }
+                }.onFailure { err ->
+                    statusMessage = err.message ?: "Liste güncellenemedi."
                 }
-
-                if (isRefreshing) {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = JoeColors.RedBright,
-                        trackColor = JoeColors.CardDark
-                    )
-                }
-
-                if (selectedTab != JoeTab.PLAYLISTS &&
-                    selectedTab != JoeTab.BROWSER &&
-                    activePlaylist != null &&
-                    allTabCategories.size > 1
-                ) {
-                    CategorySearchAndFilterSection(
-                        categories = filteredCategories,
-                        selectedCategory = selectedCategory,
-                        searchQuery = categorySearchQuery,
-                        totalCategoryCount = allTabCategories.size - 1,
-                        onSearchQueryChange = { query ->
-                            categorySearchQuery = query
-                            if (selectedCategory != "Tümü" && query.isNotBlank() &&
-                                !selectedCategory.contains(query.trim(), ignoreCase = true)
-                            ) {
-                                selectedCategory = "Tümü"
-                            }
-                        },
-                        onSelectCategory = { selectedCategory = it }
-                    )
-                }
-            }
-
-            when (selectedTab) {
-                JoeTab.LIVE -> {
-                    if (activePlaylist == null || liveChannels.isEmpty()) {
-                        EmptyMediaState(
-                            hasPlaylist = activePlaylist != null,
-                            playlistName = activePlaylist?.name,
-                            sectionTitle = "Canlı TV",
-                            isRefreshing = isRefreshing,
-                            onGoToPlaylists = { showQrUploadScreen = true },
-                            onRefreshActive = { activePlaylist?.let { refreshPlaylist(it) } }
-                        )
-                    } else {
-                        LiveContentSection(
-                            channels = liveChannels,
-                            onChannelClick = { startStream(it, it.streamUrl) }
-                        )
-                    }
-                }
-                JoeTab.MOVIES -> {
-                    if (activePlaylist == null || movieItems.isEmpty()) {
-                        EmptyMediaState(
-                            hasPlaylist = activePlaylist != null,
-                            playlistName = activePlaylist?.name,
-                            sectionTitle = "Filmler",
-                            isRefreshing = isRefreshing,
-                            onGoToPlaylists = { showQrUploadScreen = true },
-                            onRefreshActive = { activePlaylist?.let { refreshPlaylist(it) } }
-                        )
-                    } else {
-                        MediaGridSection(
-                            title = "Filmler (${movieItems.size})",
-                            items = movieItems,
-                            onItemClick = { detailTarget = it }
-                        )
-                    }
-                }
-                JoeTab.SERIES -> {
-                    if (activePlaylist == null || seriesItems.isEmpty()) {
-                        EmptyMediaState(
-                            hasPlaylist = activePlaylist != null,
-                            playlistName = activePlaylist?.name,
-                            sectionTitle = "Diziler",
-                            isRefreshing = isRefreshing,
-                            onGoToPlaylists = { showQrUploadScreen = true },
-                            onRefreshActive = { activePlaylist?.let { refreshPlaylist(it) } }
-                        )
-                    } else {
-                        MediaGridSection(
-                            title = "Diziler (${seriesItems.size})",
-                            items = seriesItems,
-                            onItemClick = { detailTarget = it }
-                        )
-                    }
-                }
-                JoeTab.BROWSER -> {
-                    JoeLiteBrowserSection(
-                        onFullscreenChanged = { fullscreen ->
-                            isBrowserFullscreen = fullscreen
-                        },
-                        onPlayDetectedMedia = { mediaTitle, mediaUrl, pageUrl, ua, cookies ->
-                            val webItem = JoeChannelItem(
-                                id = "web_${mediaUrl.hashCode()}",
-                                title = mediaTitle.ifBlank { "Web Yayını" },
-                                subtitle = "Tarayıcı Akışı",
-                                group = "Web",
-                                streamUrl = mediaUrl,
-                                category = MediaCategory.LIVE,
-                                isLive = mediaUrl.contains(".m3u8", ignoreCase = true)
-                            )
-                            startStream(
-                                item = webItem,
-                                url = mediaUrl,
-                                refererUrl = pageUrl,
-                                userAgent = ua,
-                                cookieHeader = cookies,
-                                returnToBrowserOnClose = true
-                            )
-                        }
-                    )
-                }
-                JoeTab.PLAYLISTS -> {
-                    PlaylistManagementSection(
-                        playlists = playlists,
-                        activePlaylistId = activePlaylist?.id,
-                        isRefreshing = isRefreshing,
-                        onOpenQrScreen = { showQrUploadScreen = true },
-                        onOpenAddDialog = { showAddPlaylistDialog = true },
-                        onSelectPlaylist = { selectActivePlaylist(it) },
-                        onRefreshPlaylist = { id ->
-                            playlists.find { it.id == id }?.let { refreshPlaylist(it) }
-                        },
-                        onDeletePlaylist = { deletePlaylist(it) }
-                    )
-                }
+                isRefreshing = false
             }
         }
 
-        if (showAddPlaylistDialog) {
-            AddPlaylistDialog(
-                onDismiss = { showAddPlaylistDialog = false },
-                onSave = { name, type, url, user, pass ->
-                    addPlaylist(
-                        JoePlaylist(
-                            id = UUID.randomUUID().toString(),
-                            name = name.trim(),
-                            type = type,
-                            serverUrl = url.trim(),
-                            username = user.trim(),
-                            password = pass.trim(),
-                            lastUpdated = nowFormatted()
-                        ),
-                        switchToLive = true
-                    )
-                    showAddPlaylistDialog = false
+        fun addPlaylist(newPlaylist: JoePlaylist, switchToLive: Boolean = true) {
+            val updated = playlists + newPlaylist
+            playlists = updated
+            JoePlaylistStorage.savePlaylists(context, updated)
+            activePlaylistId = newPlaylist.id
+            JoePlaylistStorage.setActivePlaylistId(context, newPlaylist.id)
+            refreshPlaylist(newPlaylist, switchToLiveOnSuccess = switchToLive)
+        }
+
+        val currentAddPlaylistRef = rememberUpdatedState { payload: RemotePlaylistPayload ->
+            addPlaylist(
+                JoePlaylist(
+                    id = UUID.randomUUID().toString(),
+                    name = payload.name,
+                    type = payload.type,
+                    serverUrl = payload.serverUrl,
+                    username = payload.username,
+                    password = payload.password,
+                    lastUpdated = nowFormatted()
+                ),
+                switchToLive = true
+            )
+        }
+
+        val qrServer = remember {
+            JoeRemoteUploadServer(
+                context = context,
+                port = 8765,
+                onPlaylistReceived = { payload ->
+                    val handler = currentAddPlaylistRef.value
+                    android.os.Handler(context.mainLooper).post {
+                        handler(payload)
+                    }
                 }
             )
         }
 
-        detailTarget?.let { item ->
-            MediaDetailDialog(
-                item = item,
-                playlist = activePlaylist,
-                onDismiss = { detailTarget = null },
-                onPlayMovie = { playItem, playUrl ->
-                    detailTarget = null
-                    startStream(playItem, playUrl)
-                },
-                onPlayEpisode = { baseSeries, epList, epIndex ->
-                    detailTarget = null
-                    val ep = epList.getOrNull(epIndex)
+        DisposableEffect(qrServer) {
+            qrServer.start()
+            onDispose {
+                qrServer.stop()
+            }
+        }
+
+        LaunchedEffect(selectedTab) {
+            if (selectedTab != JoeTab.BROWSER) {
+                isBrowserFullscreen = false
+            }
+            if (selectedTab != JoeTab.PLAYLISTS) {
+                showQrUploadScreen = false
+            }
+        }
+
+        var allTabCategories by remember { mutableStateOf<List<String>>(emptyList()) }
+        var liveChannels by remember { mutableStateOf<List<JoeChannelItem>>(emptyList()) }
+        var movieItems by remember { mutableStateOf<List<JoeChannelItem>>(emptyList()) }
+        var seriesItems by remember { mutableStateOf<List<JoeChannelItem>>(emptyList()) }
+
+        LaunchedEffect(allItems, selectedTab, selectedCategory, categorySearchQuery) {
+            withContext(Dispatchers.Default) {
+                val targetCat = when (selectedTab) {
+                    JoeTab.LIVE -> MediaCategory.LIVE
+                    JoeTab.MOVIES -> MediaCategory.MOVIE
+                    JoeTab.SERIES -> MediaCategory.SERIES
+                    JoeTab.BROWSER, JoeTab.PLAYLISTS -> null
+                }
+                val cats = if (targetCat == null) {
+                    emptyList()
+                } else {
+                    val groups = allItems.asSequence()
+                        .filter { it.category == targetCat }
+                        .map { it.group }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .toList()
+                    listOf("Tümü") + groups
+                }
+                val filteredLive = if (selectedTab == JoeTab.LIVE) {
+                    filterTabItems(allItems, MediaCategory.LIVE, selectedCategory, categorySearchQuery)
+                } else {
+                    emptyList()
+                }
+                val filteredMovies = if (selectedTab == JoeTab.MOVIES) {
+                    filterTabItems(allItems, MediaCategory.MOVIE, selectedCategory, categorySearchQuery)
+                } else {
+                    emptyList()
+                }
+                val filteredSeries = if (selectedTab == JoeTab.SERIES) {
+                    filterTabItems(allItems, MediaCategory.SERIES, selectedCategory, categorySearchQuery)
+                } else {
+                    emptyList()
+                }
+
+                withContext(Dispatchers.Main) {
+                    allTabCategories = cats
+                    if (selectedTab == JoeTab.LIVE) liveChannels = filteredLive
+                    if (selectedTab == JoeTab.MOVIES) movieItems = filteredMovies
+                    if (selectedTab == JoeTab.SERIES) seriesItems = filteredSeries
+                }
+            }
+        }
+
+        val filteredCategories by remember(allTabCategories, categorySearchQuery) {
+            derivedStateOf {
+                val q = categorySearchQuery.trim()
+                if (q.isEmpty()) {
+                    allTabCategories
+                } else {
+                    val matched = allTabCategories.filter {
+                        it == "Tümü" || it.contains(q, ignoreCase = true)
+                    }
+                    if (matched.isEmpty()) listOf("Tümü") else matched
+                }
+            }
+        }
+
+        fun startStream(
+            item: JoeChannelItem,
+            url: String,
+            episodes: List<JoeEpisodeItem> = emptyList(),
+            episodeIndex: Int = -1,
+            refererUrl: String = "",
+            userAgent: String = "",
+            cookieHeader: String = "",
+            returnToBrowserOnClose: Boolean = false
+        ) {
+            if (url.isNotBlank()) {
+                isBrowserFullscreen = false
+                playbackSession = JoePlaybackSession(
+                    channel = item,
+                    streamUrl = url,
+                    episodes = episodes,
+                    currentEpisodeIndex = episodeIndex,
+                    refererUrl = refererUrl,
+                    userAgent = userAgent,
+                    cookieHeader = cookieHeader,
+                    returnToBrowserOnClose = returnToBrowserOnClose
+                )
+            }
+        }
+
+        fun deletePlaylist(id: String) {
+            val updated = playlists.filterNot { it.id == id }
+            playlists = updated
+            JoePlaylistStorage.savePlaylists(context, updated)
+            JoePlaylistStorage.deleteCachedItems(context, id)
+            if (activePlaylistId == id) {
+                val nextId = updated.firstOrNull()?.id
+                activePlaylistId = nextId
+                JoePlaylistStorage.setActivePlaylistId(context, nextId)
+            }
+        }
+
+        fun selectActivePlaylist(id: String) {
+            activePlaylistId = id
+            JoePlaylistStorage.setActivePlaylistId(context, id)
+            showQrUploadScreen = false
+            selectedCategory = "Tümü"
+            categorySearchQuery = ""
+            coroutineScope.launch {
+                val cached = JoePlaylistStorage.loadCachedItems(context, id)
+                allItems = cached
+                if (cached.isEmpty()) {
+                    playlists.find { it.id == id }?.let { refreshPlaylist(it) }
+                }
+            }
+        }
+
+        playbackSession?.let { session ->
+            JoeVideoPlayerScreen(
+                session = session,
+                channels = liveChannels,
+                onSelectChannel = { newChannel -> startStream(newChannel, newChannel.streamUrl) },
+                onSelectEpisode = { targetIndex, baseSeries, epList ->
+                    val ep = epList.getOrNull(targetIndex)
                     if (ep != null) {
                         val playMeta = baseSeries.copy(
                             title = "${baseSeries.title} - ${ep.title}",
@@ -2241,11 +2042,305 @@ fun JoeMainScreen() {
                             item = playMeta,
                             url = ep.streamUrl,
                             episodes = epList,
-                            episodeIndex = epIndex
+                            episodeIndex = targetIndex
                         )
+                    }
+                },
+                onClosePlayer = {
+                    val shouldReturnBrowser = session.returnToBrowserOnClose
+                    playbackSession = null
+                    if (shouldReturnBrowser) {
+                        selectedTab = JoeTab.BROWSER
                     }
                 }
             )
+            return@JoeAppTheme
+        }
+
+        if (showQrUploadScreen) {
+            QrRemoteUploadScreen(
+                hasExistingPlaylists = playlists.isNotEmpty(),
+                onBackToApp = { showQrUploadScreen = false },
+                onManualAddClick = { showAddPlaylistDialog = true }
+            )
+            if (showAddPlaylistDialog) {
+                AddPlaylistDialog(
+                    onDismiss = { showAddPlaylistDialog = false },
+                    onSave = { name, type, url, user, pass ->
+                        addPlaylist(
+                            JoePlaylist(
+                                id = UUID.randomUUID().toString(),
+                                name = name.trim(),
+                                type = type,
+                                serverUrl = url.trim(),
+                                username = user.trim(),
+                                password = pass.trim(),
+                                lastUpdated = nowFormatted()
+                            ),
+                            switchToLive = true
+                        )
+                        showAddPlaylistDialog = false
+                    }
+                )
+            }
+            return@JoeAppTheme
+        }
+
+        val hideChromeForBrowserFullscreen = selectedTab == JoeTab.BROWSER && isBrowserFullscreen
+
+        Scaffold(
+            containerColor = palette.background,
+            topBar = {
+                if (selectedTab != JoeTab.BROWSER && !hideChromeForBrowserFullscreen) {
+                    JoeTopBar(
+                        activePlaylistName = activePlaylist?.name,
+                        isRefreshing = isRefreshing,
+                        accentTheme = accentTheme,
+                        compactList = compactList,
+                        onCycleTheme = {
+                            val values = JoeAccentTheme.entries
+                            val next = values[(values.indexOf(accentTheme) + 1) % values.size]
+                            accentTheme = next
+                            JoeUiPrefs.saveTheme(context, next)
+                        },
+                        onToggleCompact = {
+                            val next = !compactList
+                            compactList = next
+                            JoeUiPrefs.saveCompactList(context, next)
+                        },
+                        onRefreshClick = {
+                            activePlaylist?.let { refreshPlaylist(it) }
+                        }
+                    )
+                }
+            },
+            bottomBar = {
+                if (!hideChromeForBrowserFullscreen) {
+                    JoeBottomBar(
+                        selectedTab = selectedTab,
+                        onSelectTab = {
+                            selectedTab = it
+                            selectedCategory = "Tümü"
+                            categorySearchQuery = ""
+                        }
+                    )
+                }
+            }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(if (hideChromeForBrowserFullscreen) PaddingValues(0.dp) else innerPadding)
+                    .background(palette.background)
+            ) {
+                if (!hideChromeForBrowserFullscreen) {
+                    statusMessage?.let { msg ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(palette.card)
+                                .padding(horizontal = 16.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = msg,
+                                color = palette.accentBright,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Kapat",
+                                tint = palette.textSecondary,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clickable { statusMessage = null }
+                            )
+                        }
+                    }
+
+                    if (isRefreshing) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = palette.accentBright,
+                            trackColor = palette.card
+                        )
+                    }
+
+                    if (selectedTab != JoeTab.PLAYLISTS &&
+                        selectedTab != JoeTab.BROWSER &&
+                        activePlaylist != null &&
+                        allTabCategories.size > 1
+                    ) {
+                        CategorySearchAndFilterSection(
+                            categories = filteredCategories,
+                            selectedCategory = selectedCategory,
+                            searchQuery = categorySearchQuery,
+                            totalCategoryCount = allTabCategories.size - 1,
+                            onSearchQueryChange = { query ->
+                                categorySearchQuery = query
+                                if (selectedCategory != "Tümü" && query.isNotBlank() &&
+                                    !selectedCategory.contains(query.trim(), ignoreCase = true)
+                                ) {
+                                    selectedCategory = "Tümü"
+                                }
+                            },
+                            onSelectCategory = { selectedCategory = it }
+                        )
+                    }
+                }
+
+                when (selectedTab) {
+                    JoeTab.LIVE -> {
+                        if (activePlaylist == null || liveChannels.isEmpty()) {
+                            EmptyMediaState(
+                                hasPlaylist = activePlaylist != null,
+                                playlistName = activePlaylist?.name,
+                                sectionTitle = "Canlı TV",
+                                isRefreshing = isRefreshing,
+                                onGoToPlaylists = { showQrUploadScreen = true },
+                                onRefreshActive = { activePlaylist?.let { refreshPlaylist(it) } }
+                            )
+                        } else {
+                            LiveContentSection(
+                                channels = liveChannels,
+                                compact = compactList,
+                                onChannelClick = { startStream(it, it.streamUrl) }
+                            )
+                        }
+                    }
+                    JoeTab.MOVIES -> {
+                        if (activePlaylist == null || movieItems.isEmpty()) {
+                            EmptyMediaState(
+                                hasPlaylist = activePlaylist != null,
+                                playlistName = activePlaylist?.name,
+                                sectionTitle = "Filmler",
+                                isRefreshing = isRefreshing,
+                                onGoToPlaylists = { showQrUploadScreen = true },
+                                onRefreshActive = { activePlaylist?.let { refreshPlaylist(it) } }
+                            )
+                        } else {
+                            MediaGridSection(
+                                title = "Filmler (${movieItems.size})",
+                                items = movieItems,
+                                compact = compactList,
+                                onItemClick = { detailTarget = it }
+                            )
+                        }
+                    }
+                    JoeTab.SERIES -> {
+                        if (activePlaylist == null || seriesItems.isEmpty()) {
+                            EmptyMediaState(
+                                hasPlaylist = activePlaylist != null,
+                                playlistName = activePlaylist?.name,
+                                sectionTitle = "Diziler",
+                                isRefreshing = isRefreshing,
+                                onGoToPlaylists = { showQrUploadScreen = true },
+                                onRefreshActive = { activePlaylist?.let { refreshPlaylist(it) } }
+                            )
+                        } else {
+                            MediaGridSection(
+                                title = "Diziler (${seriesItems.size})",
+                                items = seriesItems,
+                                compact = compactList,
+                                onItemClick = { detailTarget = it }
+                            )
+                        }
+                    }
+                    JoeTab.BROWSER -> {
+                        JoeLiteBrowserSection(
+                            onFullscreenChanged = { fullscreen ->
+                                isBrowserFullscreen = fullscreen
+                            },
+                            onPlayDetectedMedia = { mediaTitle, mediaUrl, pageUrl, ua, cookies ->
+                                val webItem = JoeChannelItem(
+                                    id = "web_${mediaUrl.hashCode()}",
+                                    title = mediaTitle.ifBlank { "Web Yayını" },
+                                    subtitle = "Tarayıcı Akışı",
+                                    group = "Web",
+                                    streamUrl = mediaUrl,
+                                    category = MediaCategory.LIVE,
+                                    isLive = mediaUrl.contains(".m3u8", ignoreCase = true)
+                                )
+                                startStream(
+                                    item = webItem,
+                                    url = mediaUrl,
+                                    refererUrl = pageUrl,
+                                    userAgent = ua,
+                                    cookieHeader = cookies,
+                                    returnToBrowserOnClose = true
+                                )
+                            }
+                        )
+                    }
+                    JoeTab.PLAYLISTS -> {
+                        PlaylistManagementSection(
+                            playlists = playlists,
+                            activePlaylistId = activePlaylist?.id,
+                            isRefreshing = isRefreshing,
+                            onOpenQrScreen = { showQrUploadScreen = true },
+                            onOpenAddDialog = { showAddPlaylistDialog = true },
+                            onSelectPlaylist = { selectActivePlaylist(it) },
+                            onRefreshPlaylist = { id ->
+                                playlists.find { it.id == id }?.let { refreshPlaylist(it) }
+                            },
+                            onDeletePlaylist = { deletePlaylist(it) }
+                        )
+                    }
+                }
+            }
+
+            if (showAddPlaylistDialog) {
+                AddPlaylistDialog(
+                    onDismiss = { showAddPlaylistDialog = false },
+                    onSave = { name, type, url, user, pass ->
+                        addPlaylist(
+                            JoePlaylist(
+                                id = UUID.randomUUID().toString(),
+                                name = name.trim(),
+                                type = type,
+                                serverUrl = url.trim(),
+                                username = user.trim(),
+                                password = pass.trim(),
+                                lastUpdated = nowFormatted()
+                            ),
+                            switchToLive = true
+                        )
+                        showAddPlaylistDialog = false
+                    }
+                )
+            }
+
+            detailTarget?.let { item ->
+                MediaDetailDialog(
+                    item = item,
+                    playlist = activePlaylist,
+                    onDismiss = { detailTarget = null },
+                    onPlayMovie = { playItem, playUrl ->
+                        detailTarget = null
+                        startStream(playItem, playUrl)
+                    },
+                    onPlayEpisode = { baseSeries, epList, epIndex ->
+                        detailTarget = null
+                        val ep = epList.getOrNull(epIndex)
+                        if (ep != null) {
+                            val playMeta = baseSeries.copy(
+                                title = "${baseSeries.title} - ${ep.title}",
+                                subtitle = baseSeries.group
+                            )
+                            startStream(
+                                item = playMeta,
+                                url = ep.streamUrl,
+                                episodes = epList,
+                                episodeIndex = epIndex
+                            )
+                        }
+                    }
+                )
+            }
         }
     }
 }
@@ -2256,6 +2351,7 @@ private fun QrRemoteUploadScreen(
     onBackToApp: () -> Unit,
     onManualAddClick: () -> Unit
 ) {
+    val pal = LocalJoePalette.current
     val context = LocalContext.current
     var localIp by remember { mutableStateOf<String?>(null) }
 
@@ -2273,7 +2369,7 @@ private fun QrRemoteUploadScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(JoeColors.BackgroundDark)
+            .background(pal.background)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 32.dp, vertical = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -2286,13 +2382,13 @@ private fun QrRemoteUploadScreen(
         ) {
             Text(
                 text = "QR ile Liste Yükle",
-                color = JoeColors.TextPrimary,
+                color = pal.textPrimary,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold
             )
             if (hasExistingPlaylists) {
                 TextButton(onClick = onBackToApp) {
-                    Text("Uygulamaya Geç", color = JoeColors.RedBright, fontWeight = FontWeight.Bold)
+                    Text("Uygulamaya Geç", color = pal.accentBright, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -2301,8 +2397,8 @@ private fun QrRemoteUploadScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(JoeColors.CardDark)
-                .border(1.dp, JoeColors.RedMuted, RoundedCornerShape(16.dp))
+                .background(pal.card)
+                .border(1.dp, pal.borderMuted, RoundedCornerShape(16.dp))
                 .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -2325,32 +2421,32 @@ private fun QrRemoteUploadScreen(
 
                 Text(
                     text = uploadUrl,
-                    color = JoeColors.RedBright,
+                    color = pal.accentBright,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
                 )
 
                 Text(
                     text = "Telefon veya tabletini bu cihazla aynı Wi-Fi ağına bağla, kamerayla QR kodu okut ve açılan sayfadan Xtream bilgilerini veya .m3u / .m3u8 dosyanı gönder.",
-                    color = JoeColors.TextSecondary,
+                    color = pal.textSecondary,
                     fontSize = 13.sp
                 )
             } else {
                 Icon(
                     imageVector = Icons.Rounded.WifiOff,
                     contentDescription = null,
-                    tint = JoeColors.LiveBadge,
+                    tint = pal.liveBadge,
                     modifier = Modifier.size(44.dp)
                 )
                 Text(
                     text = "Yerel Wi-Fi Adresi Bulunamadı",
-                    color = JoeColors.TextPrimary,
+                    color = pal.textPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp
                 )
                 Text(
                     text = "QR ile telefon/tabletten yükleme yapmak için cihazın Wi-Fi ağına bağlı olduğundan emin ol.",
-                    color = JoeColors.TextSecondary,
+                    color = pal.textSecondary,
                     fontSize = 13.sp
                 )
             }
@@ -2360,8 +2456,8 @@ private fun QrRemoteUploadScreen(
                     localIp = JoeLocalIpHelper.detectLocalIp(context)
                 },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = JoeColors.RedPrimary,
-                    contentColor = JoeColors.TextPrimary
+                    containerColor = pal.accentPrimary,
+                    contentColor = pal.textPrimary
                 ),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -2376,9 +2472,9 @@ private fun QrRemoteUploadScreen(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(imageVector = Icons.Rounded.Add, contentDescription = null, tint = JoeColors.RedBright)
+                Icon(imageVector = Icons.Rounded.Add, contentDescription = null, tint = pal.accentBright)
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Bu Cihazdan Elle Ekle", color = JoeColors.TextPrimary)
+                Text("Bu Cihazdan Elle Ekle", color = pal.textPrimary)
             }
         }
     }
@@ -2396,6 +2492,7 @@ private fun JoeLiteBrowserSection(
         cookieHeader: String
     ) -> Unit
 ) {
+    val pal = LocalJoePalette.current
     val context = LocalContext.current
     val activity = context as? Activity
     val focusManager = LocalFocusManager.current
@@ -2514,7 +2611,7 @@ private fun JoeLiteBrowserSection(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setBackgroundColor(android.graphics.Color.parseColor("#1D2E36"))
+            setBackgroundColor(android.graphics.Color.parseColor("#131D24"))
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             settings.apply {
@@ -2708,12 +2805,12 @@ private fun JoeLiteBrowserSection(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(JoeColors.BackgroundDark)
+                .background(pal.background)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(JoeColors.SurfaceDark)
+                    .background(pal.surface)
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -2732,7 +2829,7 @@ private fun JoeLiteBrowserSection(
                     Icon(
                         imageVector = Icons.Rounded.ArrowBack,
                         contentDescription = "Geri",
-                        tint = if (canGoBack || webView.canGoBack()) JoeColors.TextPrimary else JoeColors.TextSecondary.copy(alpha = 0.4f),
+                        tint = if (canGoBack || webView.canGoBack()) pal.textPrimary else pal.textSecondary.copy(alpha = 0.4f),
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -2751,7 +2848,7 @@ private fun JoeLiteBrowserSection(
                     Icon(
                         imageVector = Icons.Rounded.ArrowForward,
                         contentDescription = "İleri",
-                        tint = if (canGoForward || webView.canGoForward()) JoeColors.TextPrimary else JoeColors.TextSecondary.copy(alpha = 0.4f),
+                        tint = if (canGoForward || webView.canGoForward()) pal.textPrimary else pal.textSecondary.copy(alpha = 0.4f),
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -2763,7 +2860,7 @@ private fun JoeLiteBrowserSection(
                     placeholder = {
                         Text(
                             text = "Ara veya site adresi gir...",
-                            color = JoeColors.TextSecondary,
+                            color = pal.textSecondary,
                             fontSize = 12.sp,
                             maxLines = 1
                         )
@@ -2777,7 +2874,7 @@ private fun JoeLiteBrowserSection(
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = "Temizle",
-                                    tint = JoeColors.TextSecondary,
+                                    tint = pal.textSecondary,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -2787,7 +2884,7 @@ private fun JoeLiteBrowserSection(
                     keyboardActions = KeyboardActions(onGo = { navigateToInput(addressText) }),
                     shape = RoundedCornerShape(20.dp),
                     textStyle = LocalTextStyle.current.copy(
-                        color = JoeColors.TextPrimary,
+                        color = pal.textPrimary,
                         fontSize = 13.sp
                     ),
                     modifier = Modifier.weight(1f)
@@ -2802,7 +2899,7 @@ private fun JoeLiteBrowserSection(
                     Icon(
                         imageVector = if (pageProgress < 100) Icons.Rounded.Close else Icons.Rounded.Refresh,
                         contentDescription = "Yenile",
-                        tint = JoeColors.RedBright,
+                        tint = pal.accentBright,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -2814,8 +2911,8 @@ private fun JoeLiteBrowserSection(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(2.dp),
-                    color = JoeColors.RedBright,
-                    trackColor = JoeColors.SurfaceDark
+                    color = pal.accentBright,
+                    trackColor = pal.surface
                 )
             }
 
@@ -2823,7 +2920,7 @@ private fun JoeLiteBrowserSection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(JoeColors.CardDark)
+                        .background(pal.card)
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -2842,12 +2939,12 @@ private fun JoeLiteBrowserSection(
                         placeholder = {
                             Text(
                                 text = "Sayfada kelime ara...",
-                                color = JoeColors.TextSecondary,
+                                color = pal.textSecondary,
                                 fontSize = 12.sp
                             )
                         },
                         textStyle = LocalTextStyle.current.copy(
-                            color = JoeColors.TextPrimary,
+                            color = pal.textPrimary,
                             fontSize = 13.sp
                         ),
                         shape = RoundedCornerShape(12.dp),
@@ -2861,7 +2958,7 @@ private fun JoeLiteBrowserSection(
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowUp,
                             contentDescription = "Önceki",
-                            tint = JoeColors.TextPrimary
+                            tint = pal.textPrimary
                         )
                     }
 
@@ -2872,7 +2969,7 @@ private fun JoeLiteBrowserSection(
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
                             contentDescription = "Sonraki",
-                            tint = JoeColors.TextPrimary
+                            tint = pal.textPrimary
                         )
                     }
 
@@ -2887,7 +2984,7 @@ private fun JoeLiteBrowserSection(
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Kapat",
-                            tint = JoeColors.TextSecondary
+                            tint = pal.textSecondary
                         )
                     }
                 }
@@ -2903,7 +3000,7 @@ private fun JoeLiteBrowserSection(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(JoeColors.SurfaceDark)
+                    .background(pal.surface)
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -2911,8 +3008,8 @@ private fun JoeLiteBrowserSection(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
-                        .background(JoeColors.RedPrimary.copy(alpha = 0.25f))
-                        .border(1.dp, JoeColors.RedBright, RoundedCornerShape(14.dp))
+                        .background(pal.accentPrimary.copy(alpha = 0.25f))
+                        .border(1.dp, pal.accentBright, RoundedCornerShape(14.dp))
                         .clickable { showBookmarksDialog = true }
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
@@ -2920,13 +3017,13 @@ private fun JoeLiteBrowserSection(
                         Icon(
                             imageVector = Icons.Rounded.Bookmark,
                             contentDescription = null,
-                            tint = JoeColors.RedBright,
+                            tint = pal.accentBright,
                             modifier = Modifier.size(13.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "Yer İmleri (${bookmarks.size})",
-                            color = JoeColors.RedBright,
+                            color = pal.accentBright,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -2941,14 +3038,14 @@ private fun JoeLiteBrowserSection(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(JoeColors.CardDark)
-                                .border(1.dp, JoeColors.RedMuted, RoundedCornerShape(14.dp))
+                                .background(pal.card)
+                                .border(1.dp, pal.borderMuted, RoundedCornerShape(14.dp))
                                 .clickable { navigateToInput(bm.url) }
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = bm.title,
-                                color = JoeColors.TextPrimary,
+                                color = pal.textPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1
@@ -2961,7 +3058,7 @@ private fun JoeLiteBrowserSection(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
-                            .background(JoeColors.RedPrimary)
+                            .background(pal.accentPrimary)
                             .clickable {
                                 if (detectedStreams.size == 1) {
                                     launchStreamWithHeaders(detectedStreams.first())
@@ -2996,7 +3093,7 @@ private fun JoeLiteBrowserSection(
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
                             contentDescription = "Menü",
-                            tint = JoeColors.TextPrimary,
+                            tint = pal.textPrimary,
                             modifier = Modifier.size(19.dp)
                         )
                     }
@@ -3009,7 +3106,7 @@ private fun JoeLiteBrowserSection(
                             text = {
                                 Text(
                                     text = if (isBookmarked) "Yer İmlerinden Kaldır" else "Yer İmlerine Ekle",
-                                    color = JoeColors.TextPrimary,
+                                    color = pal.textPrimary,
                                     fontSize = 13.sp
                                 )
                             },
@@ -3017,7 +3114,7 @@ private fun JoeLiteBrowserSection(
                                 Icon(
                                     imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkAdd,
                                     contentDescription = null,
-                                    tint = JoeColors.RedBright
+                                    tint = pal.accentBright
                                 )
                             },
                             onClick = {
@@ -3027,13 +3124,13 @@ private fun JoeLiteBrowserSection(
                         )
                         DropdownMenuItem(
                             text = {
-                                Text("Geçmiş (${history.size})", color = JoeColors.TextPrimary, fontSize = 13.sp)
+                                Text("Geçmiş (${history.size})", color = pal.textPrimary, fontSize = 13.sp)
                             },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Rounded.History,
                                     contentDescription = null,
-                                    tint = JoeColors.RedBright
+                                    tint = pal.accentBright
                                 )
                             },
                             onClick = {
@@ -3043,13 +3140,13 @@ private fun JoeLiteBrowserSection(
                         )
                         DropdownMenuItem(
                             text = {
-                                Text("Sayfada Bul", color = JoeColors.TextPrimary, fontSize = 13.sp)
+                                Text("Sayfada Bul", color = pal.textPrimary, fontSize = 13.sp)
                             },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Rounded.Search,
                                     contentDescription = null,
-                                    tint = JoeColors.RedBright
+                                    tint = pal.accentBright
                                 )
                             },
                             onClick = {
@@ -3065,13 +3162,13 @@ private fun JoeLiteBrowserSection(
                         )
                         DropdownMenuItem(
                             text = {
-                                Text("Bağlantıyı Kopyala", color = JoeColors.TextPrimary, fontSize = 13.sp)
+                                Text("Bağlantıyı Kopyala", color = pal.textPrimary, fontSize = 13.sp)
                             },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Rounded.ContentCopy,
                                     contentDescription = null,
-                                    tint = JoeColors.RedBright
+                                    tint = pal.accentBright
                                 )
                             },
                             onClick = {
@@ -3081,13 +3178,13 @@ private fun JoeLiteBrowserSection(
                         )
                         DropdownMenuItem(
                             text = {
-                                Text("Paylaş", color = JoeColors.TextPrimary, fontSize = 13.sp)
+                                Text("Paylaş", color = pal.textPrimary, fontSize = 13.sp)
                             },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Rounded.Share,
                                     contentDescription = null,
-                                    tint = JoeColors.RedBright
+                                    tint = pal.accentBright
                                 )
                             },
                             onClick = {
@@ -3099,7 +3196,7 @@ private fun JoeLiteBrowserSection(
                             text = {
                                 Text(
                                     text = if (desktopMode) "Masaüstü Görünüm: Açık" else "Masaüstü Görünüm: Kapalı",
-                                    color = if (desktopMode) JoeColors.RedBright else JoeColors.TextPrimary,
+                                    color = if (desktopMode) pal.accentBright else pal.textPrimary,
                                     fontSize = 13.sp
                                 )
                             },
@@ -3107,7 +3204,7 @@ private fun JoeLiteBrowserSection(
                                 Icon(
                                     imageVector = if (desktopMode) Icons.Rounded.DesktopWindows else Icons.Rounded.Language,
                                     contentDescription = null,
-                                    tint = if (desktopMode) JoeColors.RedBright else JoeColors.TextSecondary
+                                    tint = if (desktopMode) pal.accentBright else pal.textSecondary
                                 )
                             },
                             onClick = {
@@ -3159,8 +3256,8 @@ private fun JoeLiteBrowserSection(
     if (showBookmarksDialog) {
         AlertDialog(
             onDismissRequest = { showBookmarksDialog = false },
-            containerColor = JoeColors.CardDark,
-            titleContentColor = JoeColors.TextPrimary,
+            containerColor = pal.card,
+            titleContentColor = pal.textPrimary,
             title = {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -3171,7 +3268,7 @@ private fun JoeLiteBrowserSection(
                     TextButton(onClick = { toggleCurrentBookmark() }) {
                         Text(
                             text = if (isBookmarked) "Sayfayı Kaldır" else "Bu Sayfayı Ekle",
-                            color = JoeColors.RedBright,
+                            color = pal.accentBright,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -3189,7 +3286,7 @@ private fun JoeLiteBrowserSection(
                     if (bookmarks.isEmpty()) {
                         Text(
                             text = "Kayıtlı yer imi yok.",
-                            color = JoeColors.TextSecondary,
+                            color = pal.textSecondary,
                             fontSize = 12.sp
                         )
                     } else {
@@ -3198,8 +3295,8 @@ private fun JoeLiteBrowserSection(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(JoeColors.SurfaceDark)
-                                    .border(1.dp, JoeColors.RedMuted, RoundedCornerShape(8.dp))
+                                    .background(pal.surface)
+                                    .border(1.dp, pal.borderMuted, RoundedCornerShape(8.dp))
                                     .clickable {
                                         showBookmarksDialog = false
                                         navigateToInput(bm.url)
@@ -3211,7 +3308,7 @@ private fun JoeLiteBrowserSection(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = bm.title,
-                                        color = JoeColors.TextPrimary,
+                                        color = pal.textPrimary,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -3219,7 +3316,7 @@ private fun JoeLiteBrowserSection(
                                     )
                                     Text(
                                         text = bm.url,
-                                        color = JoeColors.TextSecondary,
+                                        color = pal.textSecondary,
                                         fontSize = 11.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -3236,7 +3333,7 @@ private fun JoeLiteBrowserSection(
                                     Icon(
                                         imageVector = Icons.Rounded.DeleteOutline,
                                         contentDescription = "Sil",
-                                        tint = JoeColors.TextSecondary,
+                                        tint = pal.textSecondary,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -3247,7 +3344,7 @@ private fun JoeLiteBrowserSection(
             },
             confirmButton = {
                 TextButton(onClick = { showBookmarksDialog = false }) {
-                    Text("Kapat", color = JoeColors.TextSecondary)
+                    Text("Kapat", color = pal.textSecondary)
                 }
             }
         )
@@ -3256,8 +3353,8 @@ private fun JoeLiteBrowserSection(
     if (showHistoryDialog) {
         AlertDialog(
             onDismissRequest = { showHistoryDialog = false },
-            containerColor = JoeColors.CardDark,
-            titleContentColor = JoeColors.TextPrimary,
+            containerColor = pal.card,
+            titleContentColor = pal.textPrimary,
             title = {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -3274,7 +3371,7 @@ private fun JoeLiteBrowserSection(
                         ) {
                             Text(
                                 text = "Temizle",
-                                color = JoeColors.RedBright,
+                                color = pal.accentBright,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -3293,7 +3390,7 @@ private fun JoeLiteBrowserSection(
                     if (history.isEmpty()) {
                         Text(
                             text = "Henüz geçmiş kaydı yok.",
-                            color = JoeColors.TextSecondary,
+                            color = pal.textSecondary,
                             fontSize = 12.sp
                         )
                     } else {
@@ -3302,8 +3399,8 @@ private fun JoeLiteBrowserSection(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(JoeColors.SurfaceDark)
-                                    .border(1.dp, JoeColors.RedMuted, RoundedCornerShape(8.dp))
+                                    .background(pal.surface)
+                                    .border(1.dp, pal.borderMuted, RoundedCornerShape(8.dp))
                                     .clickable {
                                         showHistoryDialog = false
                                         navigateToInput(entry.url)
@@ -3315,7 +3412,7 @@ private fun JoeLiteBrowserSection(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = entry.title,
-                                        color = JoeColors.TextPrimary,
+                                        color = pal.textPrimary,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -3323,7 +3420,7 @@ private fun JoeLiteBrowserSection(
                                     )
                                     Text(
                                         text = entry.url,
-                                        color = JoeColors.TextSecondary,
+                                        color = pal.textSecondary,
                                         fontSize = 11.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -3333,7 +3430,7 @@ private fun JoeLiteBrowserSection(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = entry.visitedAt,
-                                        color = JoeColors.RedBright,
+                                        color = pal.accentBright,
                                         fontSize = 10.sp
                                     )
                                 }
@@ -3344,7 +3441,7 @@ private fun JoeLiteBrowserSection(
             },
             confirmButton = {
                 TextButton(onClick = { showHistoryDialog = false }) {
-                    Text("Kapat", color = JoeColors.TextSecondary)
+                    Text("Kapat", color = pal.textSecondary)
                 }
             }
         )
@@ -3353,8 +3450,8 @@ private fun JoeLiteBrowserSection(
     if (showStreamsDialog && detectedStreams.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { showStreamsDialog = false },
-            containerColor = JoeColors.CardDark,
-            titleContentColor = JoeColors.TextPrimary,
+            containerColor = pal.card,
+            titleContentColor = pal.textPrimary,
             title = {
                 Text("Yakalanan Video Akışları", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             },
@@ -3371,8 +3468,8 @@ private fun JoeLiteBrowserSection(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(JoeColors.SurfaceDark)
-                                .border(1.dp, JoeColors.RedMuted, RoundedCornerShape(8.dp))
+                                .background(pal.surface)
+                                .border(1.dp, pal.borderMuted, RoundedCornerShape(8.dp))
                                 .clickable {
                                     showStreamsDialog = false
                                     launchStreamWithHeaders(streamLink)
@@ -3383,7 +3480,7 @@ private fun JoeLiteBrowserSection(
                         ) {
                             Text(
                                 text = "${idx + 1}. $streamLink",
-                                color = JoeColors.TextPrimary,
+                                color = pal.textPrimary,
                                 fontSize = 11.sp,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -3392,7 +3489,7 @@ private fun JoeLiteBrowserSection(
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = "Oynat",
-                                tint = JoeColors.RedBright,
+                                tint = pal.accentBright,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -3401,7 +3498,7 @@ private fun JoeLiteBrowserSection(
             },
             confirmButton = {
                 TextButton(onClick = { showStreamsDialog = false }) {
-                    Text("Kapat", color = JoeColors.TextSecondary)
+                    Text("Kapat", color = pal.textSecondary)
                 }
             }
         )
@@ -3423,11 +3520,12 @@ private fun CategorySearchAndFilterSection(
     onSearchQueryChange: (String) -> Unit,
     onSelectCategory: (String) -> Unit
 ) {
+    val pal = LocalJoePalette.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(top = 6.dp, bottom = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         OutlinedTextField(
             value = searchQuery,
@@ -3435,9 +3533,9 @@ private fun CategorySearchAndFilterSection(
             singleLine = true,
             placeholder = {
                 Text(
-                    text = "Kategori veya içerik ara ($totalCategoryCount kategori)...",
-                    color = JoeColors.TextSecondary,
-                    fontSize = 13.sp,
+                    text = "Ara ($totalCategoryCount kategori)...",
+                    color = pal.textSecondary,
+                    fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -3446,7 +3544,8 @@ private fun CategorySearchAndFilterSection(
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = "Ara",
-                    tint = JoeColors.RedBright
+                    tint = pal.accentBright,
+                    modifier = Modifier.size(19.dp)
                 )
             },
             trailingIcon = {
@@ -3455,12 +3554,12 @@ private fun CategorySearchAndFilterSection(
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Temizle",
-                            tint = JoeColors.TextSecondary
+                            tint = pal.textSecondary
                         )
                     }
                 }
             },
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
@@ -3482,6 +3581,7 @@ private fun MediaDetailDialog(
     onPlayMovie: (JoeChannelItem, String) -> Unit,
     onPlayEpisode: (JoeChannelItem, List<JoeEpisodeItem>, Int) -> Unit
 ) {
+    val pal = LocalJoePalette.current
     var detailItem by remember(item.id) { mutableStateOf(item) }
     var episodes by remember(item.id) { mutableStateOf<List<JoeEpisodeItem>>(emptyList()) }
     var isLoadingDetails by remember(item.id) { mutableStateOf(true) }
@@ -3500,9 +3600,9 @@ private fun MediaDetailDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = JoeColors.CardDark,
-        titleContentColor = JoeColors.TextPrimary,
-        textContentColor = JoeColors.TextSecondary,
+        containerColor = pal.card,
+        titleContentColor = pal.textPrimary,
+        textContentColor = pal.textSecondary,
         title = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -3514,7 +3614,7 @@ private fun MediaDetailDialog(
                         .width(74.dp)
                         .height(106.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .border(1.dp, JoeColors.RedMuted, RoundedCornerShape(8.dp))
+                        .border(1.dp, pal.borderMuted, RoundedCornerShape(8.dp))
                 )
                 Column(
                     modifier = Modifier.weight(1f),
@@ -3524,7 +3624,7 @@ private fun MediaDetailDialog(
                         text = detailItem.title,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
-                        color = JoeColors.TextPrimary,
+                        color = pal.textPrimary,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -3536,7 +3636,7 @@ private fun MediaDetailDialog(
                     if (badges.isNotEmpty()) {
                         Text(
                             text = badges.joinToString(" • "),
-                            color = JoeColors.RedBright,
+                            color = pal.accentBright,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -3545,7 +3645,7 @@ private fun MediaDetailDialog(
                     if (genreText.isNotBlank()) {
                         Text(
                             text = genreText,
-                            color = JoeColors.TextSecondary,
+                            color = pal.textSecondary,
                             fontSize = 11.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -3568,13 +3668,13 @@ private fun MediaDetailDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         CircularProgressIndicator(
-                            color = JoeColors.RedBright,
+                            color = pal.accentBright,
                             modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp
                         )
                         Text(
                             text = "İçerik bilgileri yükleniyor...",
-                            color = JoeColors.TextSecondary,
+                            color = pal.textSecondary,
                             fontSize = 12.sp
                         )
                     }
@@ -3584,7 +3684,7 @@ private fun MediaDetailDialog(
                     text = detailItem.plot.ifBlank {
                         if (isLoadingDetails) "" else "Sunucu bu içerik için özet metni sağlamıyor."
                     },
-                    color = JoeColors.TextPrimary.copy(alpha = 0.9f),
+                    color = pal.textPrimary.copy(alpha = 0.9f),
                     fontSize = 13.sp,
                     lineHeight = 18.sp
                 )
@@ -3592,7 +3692,7 @@ private fun MediaDetailDialog(
                 if (detailItem.director.isNotBlank()) {
                     Text(
                         text = "Yönetmen: ${detailItem.director}",
-                        color = JoeColors.TextSecondary,
+                        color = pal.textSecondary,
                         fontSize = 12.sp
                     )
                 }
@@ -3600,7 +3700,7 @@ private fun MediaDetailDialog(
                 if (detailItem.cast.isNotBlank()) {
                     Text(
                         text = "Oyuncular: ${detailItem.cast}",
-                        color = JoeColors.TextSecondary,
+                        color = pal.textSecondary,
                         fontSize = 12.sp,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
@@ -3611,14 +3711,14 @@ private fun MediaDetailDialog(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "Bölümler (${episodes.size})",
-                        color = JoeColors.TextPrimary,
+                        color = pal.textPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
                     )
                     if (episodes.isEmpty()) {
                         Text(
                             text = "Bölüm listesi alınamadı.",
-                            color = JoeColors.TextSecondary,
+                            color = pal.textSecondary,
                             fontSize = 12.sp
                         )
                     } else {
@@ -3627,8 +3727,8 @@ private fun MediaDetailDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(JoeColors.SurfaceDark)
-                                    .border(1.dp, JoeColors.RedMuted, RoundedCornerShape(8.dp))
+                                    .background(pal.surface)
+                                    .border(1.dp, pal.borderMuted, RoundedCornerShape(8.dp))
                                     .clickable { onPlayEpisode(detailItem, episodes, idx) }
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -3636,7 +3736,7 @@ private fun MediaDetailDialog(
                             ) {
                                 Text(
                                     text = ep.title,
-                                    color = JoeColors.TextPrimary,
+                                    color = pal.textPrimary,
                                     fontSize = 12.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -3645,7 +3745,7 @@ private fun MediaDetailDialog(
                                 Icon(
                                     imageVector = Icons.Rounded.PlayArrow,
                                     contentDescription = "Bölümü Oynat",
-                                    tint = JoeColors.RedBright,
+                                    tint = pal.accentBright,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -3659,8 +3759,8 @@ private fun MediaDetailDialog(
                 Button(
                     onClick = { onPlayMovie(detailItem, detailItem.streamUrl) },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = JoeColors.RedPrimary,
-                        contentColor = JoeColors.TextPrimary
+                        containerColor = pal.accentPrimary,
+                        contentColor = pal.textPrimary
                     )
                 ) {
                     Icon(imageVector = Icons.Rounded.PlayArrow, contentDescription = null)
@@ -3671,8 +3771,8 @@ private fun MediaDetailDialog(
                 Button(
                     onClick = { onPlayEpisode(detailItem, episodes, 0) },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = JoeColors.RedPrimary,
-                        contentColor = JoeColors.TextPrimary
+                        containerColor = pal.accentPrimary,
+                        contentColor = pal.textPrimary
                     )
                 ) {
                     Icon(imageVector = Icons.Rounded.PlayArrow, contentDescription = null)
@@ -3683,7 +3783,7 @@ private fun MediaDetailDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Kapat", color = JoeColors.TextSecondary)
+                Text("Kapat", color = pal.textSecondary)
             }
         }
     )
@@ -3698,6 +3798,7 @@ fun JoeVideoPlayerScreen(
     onSelectEpisode: (Int, JoeChannelItem, List<JoeEpisodeItem>) -> Unit,
     onClosePlayer: () -> Unit
 ) {
+    val pal = LocalJoePalette.current
     val context = LocalContext.current
     val activity = context as? Activity
 
@@ -3957,7 +4058,7 @@ fun JoeVideoPlayerScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(JoeColors.SurfaceDark)
+            .background(pal.surface)
             .clickable { isOverlayVisible = !isOverlayVisible }
     ) {
         AndroidView(
@@ -3981,7 +4082,7 @@ fun JoeVideoPlayerScreen(
 
         if (isBuffering && playerError == null) {
             CircularProgressIndicator(
-                color = JoeColors.RedBright,
+                color = pal.accentBright,
                 modifier = Modifier.align(Alignment.Center)
             )
         } else if (isOverlayVisible && !isPlaying && playerError == null) {
@@ -3994,7 +4095,7 @@ fun JoeVideoPlayerScreen(
                 Icon(
                     imageVector = Icons.Rounded.Pause,
                     contentDescription = "Duraklatıldı",
-                    tint = JoeColors.TextPrimary,
+                    tint = pal.textPrimary,
                     modifier = Modifier.size(64.dp)
                 )
             }
@@ -4006,21 +4107,21 @@ fun JoeVideoPlayerScreen(
                     .align(Alignment.Center)
                     .padding(24.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(JoeColors.CardDark)
-                    .border(1.dp, JoeColors.RedBright, RoundedCornerShape(14.dp))
+                    .background(pal.card)
+                    .border(1.dp, pal.accentBright, RoundedCornerShape(14.dp))
                     .padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
                     text = errText,
-                    color = JoeColors.TextPrimary,
+                    color = pal.textPrimary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = "Site koruması doğrudan akışı engelliyor olabilir. Tarayıcıya dönüp sayfadan izleyebilirsin.",
-                    color = JoeColors.TextSecondary,
+                    color = pal.textSecondary,
                     fontSize = 12.sp
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -4035,8 +4136,8 @@ fun JoeVideoPlayerScreen(
                             exoPlayer.playWhenReady = true
                         },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = JoeColors.RedPrimary,
-                            contentColor = JoeColors.TextPrimary
+                            containerColor = pal.accentPrimary,
+                            contentColor = pal.textPrimary
                         )
                     ) {
                         Text("Tekrar Dene", fontWeight = FontWeight.Bold)
@@ -4044,7 +4145,7 @@ fun JoeVideoPlayerScreen(
                     OutlinedButton(
                         onClick = { exitFullScreenAndClose() }
                     ) {
-                        Text("Tarayıcıya Dön", color = JoeColors.TextPrimary)
+                        Text("Tarayıcıya Dön", color = pal.textPrimary)
                     }
                 }
             }
@@ -4061,9 +4162,9 @@ fun JoeVideoPlayerScreen(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                JoeColors.SurfaceDark.copy(alpha = 0.85f),
+                                pal.surface.copy(alpha = 0.85f),
                                 Color.Transparent,
-                                JoeColors.SurfaceDark.copy(alpha = 0.92f)
+                                pal.surface.copy(alpha = 0.92f)
                             )
                         )
                     )
@@ -4084,19 +4185,19 @@ fun JoeVideoPlayerScreen(
                             onClick = { exitFullScreenAndClose() },
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(JoeColors.CardDark.copy(alpha = 0.85f))
+                                .background(pal.card.copy(alpha = 0.85f))
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ArrowBack,
                                 contentDescription = "Geri",
-                                tint = JoeColors.TextPrimary
+                                tint = pal.textPrimary
                             )
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
                                 text = currentChannel.title,
-                                color = JoeColors.TextPrimary,
+                                color = pal.textPrimary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
                                 maxLines = 1,
@@ -4104,7 +4205,7 @@ fun JoeVideoPlayerScreen(
                             )
                             Text(
                                 text = currentChannel.subtitle,
-                                color = JoeColors.TextSecondary,
+                                color = pal.textSecondary,
                                 fontSize = 11.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -4128,19 +4229,19 @@ fun JoeVideoPlayerScreen(
                         ) {
                             Text(
                                 text = "Oto Kalite:",
-                                color = JoeColors.TextPrimary,
+                                color = pal.textPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium
                             )
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(3.dp))
-                                    .background(JoeColors.RedPrimary)
+                                    .background(pal.accentPrimary)
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     text = selectedQualityLabel,
-                                    color = JoeColors.TextPrimary,
+                                    color = pal.textPrimary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -4154,12 +4255,12 @@ fun JoeVideoPlayerScreen(
                                     .width(108.dp)
                                     .clip(RoundedCornerShape(4.dp))
                                     .background(
-                                        if (active) JoeColors.RedPrimary
-                                        else JoeColors.CardDark.copy(alpha = 0.85f)
+                                        if (active) pal.accentPrimary
+                                        else pal.card.copy(alpha = 0.85f)
                                     )
                                     .border(
                                         width = 1.dp,
-                                        color = if (active) JoeColors.RedBright else JoeColors.RedMuted,
+                                        color = if (active) pal.accentBright else pal.borderMuted,
                                         shape = RoundedCornerShape(4.dp)
                                     )
                                     .clickable { selectedTrackOption = option }
@@ -4168,7 +4269,7 @@ fun JoeVideoPlayerScreen(
                             ) {
                                 Text(
                                     text = option,
-                                    color = JoeColors.TextPrimary,
+                                    color = pal.textPrimary,
                                     fontSize = 12.sp,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 1
@@ -4217,8 +4318,8 @@ fun JoeVideoPlayerScreen(
                                 },
                                 enabled = hasNextEpisode,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = JoeColors.RedPrimary,
-                                    contentColor = JoeColors.TextPrimary
+                                    containerColor = pal.accentPrimary,
+                                    contentColor = pal.textPrimary
                                 ),
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(8.dp)
@@ -4243,9 +4344,9 @@ fun JoeVideoPlayerScreen(
                             isSeeking = false
                         },
                         colors = SliderDefaults.colors(
-                            thumbColor = JoeColors.RedBright,
-                            activeTrackColor = JoeColors.RedBright,
-                            inactiveTrackColor = JoeColors.TextSecondary.copy(alpha = 0.35f)
+                            thumbColor = pal.accentBright,
+                            activeTrackColor = pal.accentBright,
+                            inactiveTrackColor = pal.textSecondary.copy(alpha = 0.35f)
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -4264,7 +4365,7 @@ fun JoeVideoPlayerScreen(
                             Icon(
                                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = "Oynat/Duraklat",
-                                tint = JoeColors.TextPrimary,
+                                tint = pal.textPrimary,
                                 modifier = Modifier
                                     .size(24.dp)
                                     .clickable {
@@ -4274,7 +4375,7 @@ fun JoeVideoPlayerScreen(
                             Icon(
                                 imageVector = Icons.Rounded.VolumeUp,
                                 contentDescription = "Ses",
-                                tint = JoeColors.TextPrimary,
+                                tint = pal.textPrimary,
                                 modifier = Modifier
                                     .size(22.dp)
                                     .clickable {
@@ -4283,7 +4384,7 @@ fun JoeVideoPlayerScreen(
                             )
                             Text(
                                 text = "${formatDuration(currentPosMs)} / ${formatDuration(durationMs)}",
-                                color = JoeColors.TextPrimary,
+                                color = pal.textPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -4296,7 +4397,7 @@ fun JoeVideoPlayerScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Replay10,
                                 contentDescription = "10sn Geri",
-                                tint = JoeColors.TextPrimary,
+                                tint = pal.textPrimary,
                                 modifier = Modifier
                                     .size(22.dp)
                                     .clickable {
@@ -4306,7 +4407,7 @@ fun JoeVideoPlayerScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Forward10,
                                 contentDescription = "10sn İleri",
-                                tint = JoeColors.TextPrimary,
+                                tint = pal.textPrimary,
                                 modifier = Modifier
                                     .size(22.dp)
                                     .clickable {
@@ -4318,7 +4419,7 @@ fun JoeVideoPlayerScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Headphones,
                                 contentDescription = "Ses Modu",
-                                tint = JoeColors.TextPrimary,
+                                tint = pal.textPrimary,
                                 modifier = Modifier
                                     .size(22.dp)
                                     .clickable {
@@ -4329,7 +4430,7 @@ fun JoeVideoPlayerScreen(
                             Icon(
                                 imageVector = Icons.Rounded.ClosedCaption,
                                 contentDescription = "Altyazı",
-                                tint = if (selectedTrackOption.contains("Altyazı")) JoeColors.RedBright else JoeColors.TextPrimary,
+                                tint = if (selectedTrackOption.contains("Altyazı")) pal.accentBright else pal.textPrimary,
                                 modifier = Modifier
                                     .size(22.dp)
                                     .clickable {
@@ -4339,7 +4440,7 @@ fun JoeVideoPlayerScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
                                 contentDescription = "Hız (${speedOptions[playbackSpeedIndex].second})",
-                                tint = JoeColors.TextPrimary,
+                                tint = pal.textPrimary,
                                 modifier = Modifier
                                     .size(22.dp)
                                     .clickable {
@@ -4349,7 +4450,7 @@ fun JoeVideoPlayerScreen(
                             Icon(
                                 imageVector = Icons.Rounded.PictureInPictureAlt,
                                 contentDescription = "Oran (${resizeModes[resizeModeIndex].second})",
-                                tint = JoeColors.TextPrimary,
+                                tint = pal.textPrimary,
                                 modifier = Modifier
                                     .size(22.dp)
                                     .clickable {
@@ -4359,7 +4460,7 @@ fun JoeVideoPlayerScreen(
                             Icon(
                                 imageVector = if (isFullLandscape) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
                                 contentDescription = "Tam Ekran",
-                                tint = JoeColors.TextPrimary,
+                                tint = pal.textPrimary,
                                 modifier = Modifier
                                     .size(22.dp)
                                     .clickable { isFullLandscape = !isFullLandscape }
@@ -4375,8 +4476,8 @@ fun JoeVideoPlayerScreen(
                             Button(
                                 onClick = { showChannelDrawer = !showChannelDrawer },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = JoeColors.RedPrimary,
-                                    contentColor = JoeColors.TextPrimary
+                                    containerColor = pal.accentPrimary,
+                                    contentColor = pal.textPrimary
                                 ),
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.weight(1f)
@@ -4396,7 +4497,7 @@ fun JoeVideoPlayerScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Lightbulb,
                                     contentDescription = "Ekran Açık",
-                                    tint = if (keepScreenOn) JoeColors.RedBright else JoeColors.TextPrimary
+                                    tint = if (keepScreenOn) pal.accentBright else pal.textPrimary
                                 )
                             }
                         }
@@ -4419,8 +4520,8 @@ fun JoeVideoPlayerScreen(
                 state = channelListState,
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
-                    .background(JoeColors.SurfaceDark)
-                    .border(1.dp, JoeColors.RedBright.copy(alpha = 0.6f), RoundedCornerShape(12.dp)),
+                    .background(pal.surface)
+                    .border(1.dp, pal.accentBright.copy(alpha = 0.6f), RoundedCornerShape(12.dp)),
                 contentPadding = PaddingValues(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -4430,7 +4531,7 @@ fun JoeVideoPlayerScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (isCurrent) JoeColors.RedPrimary.copy(alpha = 0.35f) else JoeColors.CardDark)
+                            .background(if (isCurrent) pal.accentPrimary.copy(alpha = 0.35f) else pal.card)
                             .clickable {
                                 lastScrolledChannelId = item.id
                                 onSelectChannel(item)
@@ -4441,7 +4542,7 @@ fun JoeVideoPlayerScreen(
                     ) {
                         Text(
                             text = item.title,
-                            color = if (isCurrent) JoeColors.RedBright else JoeColors.TextPrimary,
+                            color = if (isCurrent) pal.accentBright else pal.textPrimary,
                             fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 13.sp,
                             maxLines = 1,
@@ -4458,66 +4559,112 @@ fun JoeVideoPlayerScreen(
 private fun JoeTopBar(
     activePlaylistName: String?,
     isRefreshing: Boolean,
+    accentTheme: JoeAccentTheme,
+    compactList: Boolean,
+    onCycleTheme: () -> Unit,
+    onToggleCompact: () -> Unit,
     onRefreshClick: () -> Unit
 ) {
+    val pal = LocalJoePalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(JoeColors.SurfaceDark)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .background(pal.surface)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(JoeColors.RedPrimary)
-                    .border(1.dp, JoeColors.RedBright.copy(alpha = 0.6f), RoundedCornerShape(10.dp)),
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(pal.accentPrimary)
+                    .border(1.dp, pal.accentBright.copy(alpha = 0.6f), RoundedCornerShape(9.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "JOE",
-                    color = JoeColors.TextPrimary,
+                    color = pal.textPrimary,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 13.sp,
-                    letterSpacing = 1.sp
+                    fontSize = 12.sp,
+                    letterSpacing = 0.8.sp
                 )
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
             Column {
                 Text(
                     text = "JOE PLAYER",
-                    color = JoeColors.TextPrimary,
+                    color = pal.textPrimary,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    letterSpacing = 0.5.sp
+                    fontSize = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (activePlaylistName != null) "Aktif: $activePlaylistName" else "Kayıtlı liste yok",
-                    color = JoeColors.TextSecondary,
-                    fontSize = 12.sp,
+                    text = if (activePlaylistName != null) "${activePlaylistName} • ${accentTheme.label}" else "Liste seçilmedi",
+                    color = pal.textSecondary,
+                    fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
-        IconButton(
-            onClick = onRefreshClick,
-            enabled = !isRefreshing && activePlaylistName != null,
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(JoeColors.CardDark)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Refresh,
-                contentDescription = "Listeyi Güncelle",
-                tint = if (isRefreshing) JoeColors.TextSecondary else JoeColors.RedBright
-            )
+            IconButton(
+                onClick = onCycleTheme,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(pal.card)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Palette,
+                    contentDescription = "Tema Rengi (${accentTheme.label})",
+                    tint = pal.accentBright,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            IconButton(
+                onClick = onToggleCompact,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (compactList) pal.accentPrimary.copy(alpha = 0.28f) else pal.card)
+            ) {
+                Icon(
+                    imageVector = if (compactList) Icons.Rounded.ViewAgenda else Icons.Rounded.ViewCompact,
+                    contentDescription = if (compactList) "Ferah Görünüm" else "Kompakt Görünüm",
+                    tint = if (compactList) pal.accentBright else pal.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            IconButton(
+                onClick = onRefreshClick,
+                enabled = !isRefreshing && activePlaylistName != null,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(pal.card)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "Listeyi Güncelle",
+                    tint = if (isRefreshing) pal.textSecondary else pal.accentBright,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }
@@ -4527,8 +4674,9 @@ private fun JoeBottomBar(
     selectedTab: JoeTab,
     onSelectTab: (JoeTab) -> Unit
 ) {
+    val pal = LocalJoePalette.current
     NavigationBar(
-        containerColor = JoeColors.SurfaceDark,
+        containerColor = pal.surface,
         tonalElevation = 0.dp
     ) {
         JoeTab.entries.forEach { tab ->
@@ -4552,11 +4700,11 @@ private fun JoeBottomBar(
                     )
                 },
                 colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = JoeColors.TextPrimary,
-                    selectedTextColor = JoeColors.RedBright,
-                    indicatorColor = JoeColors.RedPrimary.copy(alpha = 0.28f),
-                    unselectedIconColor = JoeColors.TextSecondary,
-                    unselectedTextColor = JoeColors.TextSecondary
+                    selectedIconColor = pal.textPrimary,
+                    selectedTextColor = pal.accentBright,
+                    indicatorColor = pal.accentPrimary.copy(alpha = 0.28f),
+                    unselectedIconColor = pal.textSecondary,
+                    unselectedTextColor = pal.textSecondary
                 )
             )
         }
@@ -4572,6 +4720,7 @@ private fun EmptyMediaState(
     onGoToPlaylists: () -> Unit,
     onRefreshActive: () -> Unit
 ) {
+    val pal = LocalJoePalette.current
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -4582,8 +4731,8 @@ private fun EmptyMediaState(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(JoeColors.CardDark)
-                .border(1.dp, JoeColors.RedMuted, RoundedCornerShape(16.dp))
+                .background(pal.card)
+                .border(1.dp, pal.borderMuted, RoundedCornerShape(16.dp))
                 .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -4591,12 +4740,12 @@ private fun EmptyMediaState(
             Icon(
                 imageVector = if (hasPlaylist) Icons.Rounded.Sync else Icons.Rounded.QrCode2,
                 contentDescription = null,
-                tint = JoeColors.RedBright,
+                tint = pal.accentBright,
                 modifier = Modifier.size(44.dp)
             )
             Text(
                 text = if (hasPlaylist) "$sectionTitle İçeriği Bulunamadı" else "Henüz Liste Eklenmedi",
-                color = JoeColors.TextPrimary,
+                color = pal.textPrimary,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp
             )
@@ -4606,15 +4755,15 @@ private fun EmptyMediaState(
                 } else {
                     "$sectionTitle bölümünü kullanmak için QR kod ile telefon/tabletten Xtream veya M3U8 dosyanı gönder."
                 },
-                color = JoeColors.TextSecondary,
+                color = pal.textSecondary,
                 fontSize = 13.sp
             )
             Button(
                 onClick = if (hasPlaylist) onRefreshActive else onGoToPlaylists,
                 enabled = !isRefreshing,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = JoeColors.RedPrimary,
-                    contentColor = JoeColors.TextPrimary
+                    containerColor = pal.accentPrimary,
+                    contentColor = pal.textPrimary
                 ),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -4643,10 +4792,11 @@ private fun CategoryFilterRow(
     selectedCategory: String,
     onSelectCategory: (String) -> Unit
 ) {
+    val pal = LocalJoePalette.current
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = 2.dp),
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -4654,21 +4804,22 @@ private fun CategoryFilterRow(
             val selected = category == selectedCategory
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(if (selected) JoeColors.RedPrimary else JoeColors.CardDark)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (selected) pal.accentPrimary else pal.card)
                     .border(
                         width = 1.dp,
-                        color = if (selected) JoeColors.RedBright else JoeColors.RedMuted,
-                        shape = RoundedCornerShape(20.dp)
+                        color = if (selected) pal.accentBright else pal.borderMuted,
+                        shape = RoundedCornerShape(18.dp)
                     )
                     .clickable { onSelectCategory(category) }
-                    .padding(horizontal = 14.dp, vertical = 7.dp)
+                    .padding(horizontal = 13.dp, vertical = 6.dp)
             ) {
                 Text(
                     text = category,
-                    color = if (selected) JoeColors.TextPrimary else JoeColors.TextSecondary,
-                    fontSize = 13.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                    color = if (selected) pal.textPrimary else pal.textSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1
                 )
             }
         }
@@ -4678,20 +4829,22 @@ private fun CategoryFilterRow(
 @Composable
 private fun LiveContentSection(
     channels: List<JoeChannelItem>,
+    compact: Boolean,
     onChannelClick: (JoeChannelItem) -> Unit
 ) {
+    val pal = LocalJoePalette.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = if (compact) 8.dp else 14.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)
     ) {
         item {
             Text(
                 text = "Canlı Kanallar (${channels.size})",
-                color = JoeColors.TextPrimary,
-                fontSize = 17.sp,
+                color = pal.textPrimary,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 4.dp)
+                modifier = Modifier.padding(bottom = 2.dp)
             )
         }
 
@@ -4699,25 +4852,25 @@ private fun LiveContentSection(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(JoeColors.CardDark)
-                    .border(1.dp, JoeColors.RedMuted.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(pal.card)
+                    .border(1.dp, pal.borderMuted.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
                     .clickable { onChannelClick(channel) }
-                    .padding(14.dp),
+                    .padding(horizontal = 12.dp, vertical = if (compact) 9.dp else 13.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(JoeColors.RedMuted),
+                        .size(if (compact) 36.dp else 44.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(pal.accentPrimary.copy(alpha = 0.2f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = null,
-                        tint = JoeColors.RedBright,
-                        modifier = Modifier.size(26.dp)
+                        tint = pal.accentBright,
+                        modifier = Modifier.size(if (compact) 20.dp else 24.dp)
                     )
                 }
 
@@ -4727,9 +4880,9 @@ private fun LiveContentSection(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = channel.title,
-                            color = JoeColors.TextPrimary,
+                            color = pal.textPrimary,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp,
+                            fontSize = if (compact) 14.sp else 15.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -4739,32 +4892,34 @@ private fun LiveContentSection(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(JoeColors.LiveBadge)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .background(pal.liveBadge)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
                             ) {
                                 Text(
                                     text = "CANLI",
                                     color = Color.White,
-                                    fontSize = 10.sp,
+                                    fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = channel.subtitle,
-                        color = JoeColors.TextSecondary,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (!compact && channel.subtitle.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = channel.subtitle,
+                            color = pal.textSecondary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 Icon(
                     imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = null,
-                    tint = JoeColors.TextSecondary
+                    tint = pal.textSecondary
                 )
             }
         }
@@ -4775,18 +4930,20 @@ private fun LiveContentSection(
 private fun MediaGridSection(
     title: String,
     items: List<JoeChannelItem>,
+    compact: Boolean,
     onItemClick: (JoeChannelItem) -> Unit
 ) {
+    val pal = LocalJoePalette.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = if (compact) 8.dp else 14.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
     ) {
         item {
             Text(
                 text = title,
-                color = JoeColors.TextPrimary,
-                fontSize = 17.sp,
+                color = pal.textPrimary,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Bold
             )
         }
@@ -4800,34 +4957,36 @@ private fun MediaGridSection(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(JoeColors.CardDark)
-                            .border(1.dp, JoeColors.RedMuted.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(pal.card)
+                            .border(1.dp, pal.borderMuted.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
                             .clickable { onItemClick(item) }
                     ) {
                         JoeNetworkPoster(
                             url = item.posterUrl,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(165.dp)
+                                .height(if (compact) 130.dp else 165.dp)
                         )
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text(
                                 text = item.title,
-                                color = JoeColors.TextPrimary,
+                                color = pal.textPrimary,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = item.subtitle,
-                                color = JoeColors.TextSecondary,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (!compact && item.subtitle.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = item.subtitle,
+                                    color = pal.textSecondary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -4850,6 +5009,7 @@ private fun PlaylistManagementSection(
     onRefreshPlaylist: (String) -> Unit,
     onDeletePlaylist: (String) -> Unit
 ) {
+    val pal = LocalJoePalette.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -4859,7 +5019,7 @@ private fun PlaylistManagementSection(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = "Listelerim",
-                    color = JoeColors.TextPrimary,
+                    color = pal.textPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -4870,8 +5030,8 @@ private fun PlaylistManagementSection(
                     Button(
                         onClick = onOpenQrScreen,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = JoeColors.RedPrimary,
-                            contentColor = JoeColors.TextPrimary
+                            containerColor = pal.accentPrimary,
+                            contentColor = pal.textPrimary
                         ),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f)
@@ -4885,9 +5045,9 @@ private fun PlaylistManagementSection(
                         onClick = onOpenAddDialog,
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Icon(imageVector = Icons.Rounded.Add, contentDescription = null, tint = JoeColors.RedBright)
+                        Icon(imageVector = Icons.Rounded.Add, contentDescription = null, tint = pal.accentBright)
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Elle Ekle", color = JoeColors.TextPrimary, maxLines = 1)
+                        Text("Elle Ekle", color = pal.textPrimary, maxLines = 1)
                     }
                 }
             }
@@ -4896,7 +5056,7 @@ private fun PlaylistManagementSection(
         if (playlists.isEmpty()) {
             item {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = JoeColors.CardDark),
+                    colors = CardDefaults.cardColors(containerColor = pal.card),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -4906,13 +5066,13 @@ private fun PlaylistManagementSection(
                     ) {
                         Text(
                             text = "Kayıtlı Liste Bulunmuyor",
-                            color = JoeColors.RedBright,
+                            color = pal.accentBright,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp
                         )
                         Text(
                             text = "QR ile Gönder düğmesine basıp telefon veya tabletten Xtream bilgilerini ya da .m3u / .m3u8 dosyanı gönderebilirsin.",
-                            color = JoeColors.TextSecondary,
+                            color = pal.textSecondary,
                             fontSize = 13.sp
                         )
                     }
@@ -4925,10 +5085,10 @@ private fun PlaylistManagementSection(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(JoeColors.CardDark)
+                        .background(pal.card)
                         .border(
                             width = if (isActive) 1.5.dp else 1.dp,
-                            color = if (isActive) JoeColors.RedBright else JoeColors.RedMuted,
+                            color = if (isActive) pal.accentBright else pal.borderMuted,
                             shape = RoundedCornerShape(14.dp)
                         )
                         .clickable { onSelectPlaylist(item.id) }
@@ -4947,12 +5107,12 @@ private fun PlaylistManagementSection(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(JoeColors.RedMuted)
+                                    .background(pal.borderMuted)
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                             ) {
                                 Text(
                                     text = item.type.label,
-                                    color = JoeColors.RedBright,
+                                    color = pal.accentBright,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -4962,7 +5122,7 @@ private fun PlaylistManagementSection(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(JoeColors.RedPrimary)
+                                        .background(pal.accentPrimary)
                                         .padding(horizontal = 8.dp, vertical = 3.dp)
                                 ) {
                                     Text(
@@ -4984,7 +5144,7 @@ private fun PlaylistManagementSection(
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
                                     contentDescription = "Güncelle",
-                                    tint = if (isRefreshing) JoeColors.TextSecondary else JoeColors.RedBright
+                                    tint = if (isRefreshing) pal.textSecondary else pal.accentBright
                                 )
                             }
                             IconButton(
@@ -4994,7 +5154,7 @@ private fun PlaylistManagementSection(
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
                                     contentDescription = "Sil",
-                                    tint = JoeColors.TextSecondary
+                                    tint = pal.textSecondary
                                 )
                             }
                         }
@@ -5002,7 +5162,7 @@ private fun PlaylistManagementSection(
 
                     Text(
                         text = item.name,
-                        color = JoeColors.TextPrimary,
+                        color = pal.textPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
                         maxLines = 1,
@@ -5011,7 +5171,7 @@ private fun PlaylistManagementSection(
 
                     Text(
                         text = item.serverUrl,
-                        color = JoeColors.TextSecondary,
+                        color = pal.textSecondary,
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -5020,7 +5180,7 @@ private fun PlaylistManagementSection(
                     if (item.lastUpdated.isNotEmpty()) {
                         Text(
                             text = "Son güncelleme: ${item.lastUpdated}",
-                            color = JoeColors.TextSecondary,
+                            color = pal.textSecondary,
                             fontSize = 11.sp
                         )
                     }
@@ -5035,6 +5195,7 @@ private fun AddPlaylistDialog(
     onDismiss: () -> Unit,
     onSave: (name: String, type: PlaylistType, url: String, user: String, pass: String) -> Unit
 ) {
+    val pal = LocalJoePalette.current
     var selectedType by remember { mutableStateOf(PlaylistType.XTREAM) }
     var name by remember { mutableStateOf("") }
     var serverUrl by remember { mutableStateOf("") }
@@ -5046,8 +5207,8 @@ private fun AddPlaylistDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = JoeColors.CardDark,
-        titleContentColor = JoeColors.TextPrimary,
+        containerColor = pal.card,
+        titleContentColor = pal.textPrimary,
         title = {
             Text(text = "Yeni Liste Ekle", fontWeight = FontWeight.Bold)
         },
@@ -5063,10 +5224,10 @@ private fun AddPlaylistDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) JoeColors.RedPrimary else JoeColors.SurfaceDark)
+                                .background(if (active) pal.accentPrimary else pal.surface)
                                 .border(
                                     1.dp,
-                                    if (active) JoeColors.RedBright else JoeColors.RedMuted,
+                                    if (active) pal.accentBright else pal.borderMuted,
                                     RoundedCornerShape(8.dp)
                                 )
                                 .clickable { selectedType = type }
@@ -5079,7 +5240,7 @@ private fun AddPlaylistDialog(
                                     PlaylistType.M3U -> "M3U"
                                     PlaylistType.GITHUB -> "GitHub"
                                 },
-                                color = JoeColors.TextPrimary,
+                                color = pal.textPrimary,
                                 fontSize = 12.sp,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
                             )
@@ -5134,8 +5295,8 @@ private fun AddPlaylistDialog(
                 onClick = { onSave(name, selectedType, serverUrl, username, password) },
                 enabled = canSave,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = JoeColors.RedPrimary,
-                    contentColor = JoeColors.TextPrimary
+                    containerColor = pal.accentPrimary,
+                    contentColor = pal.textPrimary
                 )
             ) {
                 Text("Kaydet", fontWeight = FontWeight.Bold)
@@ -5143,7 +5304,7 @@ private fun AddPlaylistDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("İptal", color = JoeColors.TextSecondary)
+                Text("İptal", color = pal.textSecondary)
             }
         }
     )
