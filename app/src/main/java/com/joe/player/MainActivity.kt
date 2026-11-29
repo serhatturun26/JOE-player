@@ -169,6 +169,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -4526,6 +4527,7 @@ fun JoeVideoPlayerScreen(
     val currentChannel = session.channel
     val streamUrl = session.streamUrl
     val isLiveMode = currentChannel.isLive && session.episodes.isEmpty()
+    val canSwitchChannel = channels.isNotEmpty() && session.episodes.isEmpty() && !session.returnToBrowserOnClose
     val hasPrevEpisode = session.episodes.isNotEmpty() && session.currentEpisodeIndex > 0
     val hasNextEpisode = session.episodes.isNotEmpty() &&
         session.currentEpisodeIndex in 0 until (session.episodes.size - 1)
@@ -4538,6 +4540,7 @@ fun JoeVideoPlayerScreen(
     var selectedQualityIndex by remember { mutableIntStateOf(0) }
     var playbackSpeedIndex by remember { mutableIntStateOf(0) }
     var resizeModeIndex by remember { mutableIntStateOf(1) }
+    var decoderFallbackAttempted by remember(streamUrl) { mutableStateOf(false) }
 
     var playerError by remember { mutableStateOf<String?>(null) }
     var isBuffering by remember { mutableStateOf(true) }
@@ -4565,6 +4568,13 @@ fun JoeVideoPlayerScreen(
             .setBufferDurationsMs(6_000, 18_000, 900, 1_800)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
+    }
+
+    val renderersFactory = remember {
+        DefaultRenderersFactory(context).apply {
+            setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            setEnableDecoderFallback(true)
+        }
     }
 
     val exoPlayer = remember(session.refererUrl, session.userAgent, session.cookieHeader) {
@@ -4597,7 +4607,7 @@ fun JoeVideoPlayerScreen(
                 }
             }
 
-        ExoPlayer.Builder(context)
+        ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setLoadControl(lowEndLoadControl)
             .build()
@@ -4631,6 +4641,8 @@ fun JoeVideoPlayerScreen(
 
     fun switchChannelByOffset(offset: Int, keepOverlayBrief: Boolean = true) {
         if (channels.isEmpty()) return
+        playerError = null
+        isBuffering = true
         val currentIdx = channels.indexOfFirst { it.id == currentChannel.id }
         val targetIdx = if (currentIdx == -1) {
             0
@@ -4699,7 +4711,9 @@ fun JoeVideoPlayerScreen(
             showChannelDrawer -> {
                 showChannelDrawer = false
                 interactionTick++
-                runCatching { rootFocus.requestFocus() }
+                runCatching {
+                    if (playerError != null) retryButtonFocus.requestFocus() else rootFocus.requestFocus()
+                }
             }
             isOverlayVisible -> {
                 isOverlayVisible = false
@@ -4738,6 +4752,22 @@ fun JoeVideoPlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED && !decoderFallbackAttempted) {
+                    decoderFallbackAttempted = true
+                    selectedQualityIndex = 1
+                    val fallbackParams = exoPlayer.trackSelectionParameters.buildUpon()
+                        .setMaxVideoSizeSd()
+                        .build()
+                    exoPlayer.trackSelectionParameters = fallbackParams
+                    isBuffering = true
+                    playerError = null
+                    exoPlayer.stop()
+                    exoPlayer.clearMediaItems()
+                    exoPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
+                    exoPlayer.prepare()
+                    exoPlayer.playWhenReady = true
+                    return
+                }
                 isBuffering = false
                 playerError = "Yayın açılamadı (${error.errorCodeName})"
             }
@@ -4802,35 +4832,35 @@ fun JoeVideoPlayerScreen(
                     interactionTick++
                     when (event.key) {
                         Key.DirectionCenter, Key.Enter -> {
-                            if (!showChannelDrawer && !isOverlayVisible) {
+                            if (playerError == null && !showChannelDrawer && !isOverlayVisible) {
                                 isOverlayVisible = true
                                 return@onPreviewKeyEvent true
                             }
                         }
                         Key.DirectionUp, Key.ChannelUp -> {
-                            if (!showChannelDrawer && isLiveMode) {
+                            if (!showChannelDrawer && (isLiveMode || canSwitchChannel)) {
                                 switchChannelByOffset(-1, keepOverlayBrief = true)
                                 return@onPreviewKeyEvent true
                             }
                         }
                         Key.DirectionDown, Key.ChannelDown -> {
-                            if (!showChannelDrawer && isLiveMode) {
+                            if (!showChannelDrawer && (isLiveMode || canSwitchChannel)) {
                                 switchChannelByOffset(1, keepOverlayBrief = true)
                                 return@onPreviewKeyEvent true
-                            } else if (!showChannelDrawer && !isOverlayVisible) {
+                            } else if (playerError == null && !showChannelDrawer && !isOverlayVisible) {
                                 isOverlayVisible = true
                                 return@onPreviewKeyEvent true
                             }
                         }
                         Key.DirectionLeft -> {
-                            if (!showChannelDrawer && !isLiveMode) {
+                            if (playerError == null && !showChannelDrawer && !isLiveMode) {
                                 exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
                                 isOverlayVisible = true
                                 return@onPreviewKeyEvent true
                             }
                         }
                         Key.DirectionRight -> {
-                            if (!showChannelDrawer && !isLiveMode) {
+                            if (playerError == null && !showChannelDrawer && !isLiveMode) {
                                 val target = exoPlayer.currentPosition + 10_000L
                                 val maxDur = if (durationMs > 0L) durationMs else target
                                 exoPlayer.seekTo(target.coerceAtMost(maxDur))
@@ -4839,9 +4869,11 @@ fun JoeVideoPlayerScreen(
                             }
                         }
                         Key.MediaPlayPause -> {
-                            if (isPlaying) exoPlayer.pause() else exoPlayer.play()
-                            isOverlayVisible = true
-                            return@onPreviewKeyEvent true
+                            if (playerError == null) {
+                                if (isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                isOverlayVisible = true
+                                return@onPreviewKeyEvent true
+                            }
                         }
                     }
                 }
@@ -4850,7 +4882,7 @@ fun JoeVideoPlayerScreen(
             .clickable {
                 if (showChannelDrawer) {
                     showChannelDrawer = false
-                } else {
+                } else if (playerError == null) {
                     isOverlayVisible = !isOverlayVisible
                 }
                 interactionTick++
@@ -4889,14 +4921,22 @@ fun JoeVideoPlayerScreen(
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .widthIn(max = 460.dp)
+                    .widthIn(max = 540.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(pal.card)
                     .border(2.dp, pal.accentBright, RoundedCornerShape(16.dp))
-                    .padding(22.dp),
+                    .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Text(
+                    text = currentChannel.title,
+                    color = pal.accentBright,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Text(
                     text = errText,
                     color = pal.textPrimary,
@@ -4904,13 +4944,13 @@ fun JoeVideoPlayerScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Yayın kaynağı yanıt vermiyor veya bağlantı kesildi.",
+                    text = "Yayın çözümlenemedi veya kaynak yanıt vermiyor. ▲/▼ tuşları veya alttaki düğmelerle kanal değiştirebilirsin.",
                     color = pal.textSecondary,
-                    fontSize = 13.sp
+                    fontSize = 12.sp
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     TvPlayerActionButton(
                         icon = Icons.Rounded.Refresh,
@@ -4929,6 +4969,27 @@ fun JoeVideoPlayerScreen(
                             exoPlayer.playWhenReady = true
                         }
                     )
+                    if (canSwitchChannel) {
+                        TvPlayerActionButton(
+                            icon = Icons.Rounded.SkipPrevious,
+                            label = "Önceki",
+                            modifier = Modifier.weight(1f),
+                            onClick = { switchChannelByOffset(-1, keepOverlayBrief = true) }
+                        )
+                        TvPlayerActionButton(
+                            icon = Icons.Rounded.SkipNext,
+                            label = "Sonraki",
+                            modifier = Modifier.weight(1f),
+                            onClick = { switchChannelByOffset(1, keepOverlayBrief = true) }
+                        )
+                        TvPlayerActionButton(
+                            icon = Icons.Rounded.QueueMusic,
+                            label = "Kanallar",
+                            isPrimary = showChannelDrawer,
+                            modifier = Modifier.weight(1f),
+                            onClick = { showChannelDrawer = !showChannelDrawer }
+                        )
+                    }
                     TvPlayerActionButton(
                         icon = Icons.Rounded.ArrowBack,
                         label = "Geri Dön",
@@ -5128,7 +5189,7 @@ fun JoeVideoPlayerScreen(
                             }
                         }
 
-                        if (channels.isNotEmpty() && session.episodes.isEmpty() && !session.returnToBrowserOnClose) {
+                        if (canSwitchChannel) {
                             item {
                                 TvPlayerActionButton(
                                     icon = Icons.Rounded.QueueMusic,
@@ -5267,6 +5328,8 @@ fun JoeVideoPlayerScreen(
                                 .onFocusChanged { focused = it.isFocused }
                                 .focusable()
                                 .clickable {
+                                    playerError = null
+                                    isBuffering = true
                                     onSelectChannel(item)
                                     showChannelDrawer = false
                                     interactionTick++
