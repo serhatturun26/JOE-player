@@ -4523,7 +4523,7 @@ fun JoeVideoPlayerScreen(
         }
     }
 
-    fun switchChannelByOffset(offset: Int) {
+    fun switchChannelByOffset(offset: Int, keepOverlayBrief: Boolean = true) {
         if (channels.isEmpty()) return
         val currentIdx = channels.indexOfFirst { it.id == currentChannel.id }
         val targetIdx = if (currentIdx == -1) {
@@ -4532,7 +4532,7 @@ fun JoeVideoPlayerScreen(
             (currentIdx + offset + channels.size) % channels.size
         }
         onSelectChannel(channels[targetIdx])
-        isOverlayVisible = true
+        isOverlayVisible = keepOverlayBrief
         interactionTick++
     }
 
@@ -4549,18 +4549,20 @@ fun JoeVideoPlayerScreen(
 
     LaunchedEffect(isOverlayVisible, interactionTick, showChannelDrawer, playerError) {
         if (isOverlayVisible && !showChannelDrawer && playerError == null) {
-            delay(5000L)
+            delay(2500L)
             isOverlayVisible = false
             runCatching { rootFocus.requestFocus() }
         }
     }
 
     LaunchedEffect(isOverlayVisible, showChannelDrawer) {
-        if (isOverlayVisible && !showChannelDrawer) {
-            delay(60L)
-            runCatching { primaryButtonFocus.requestFocus() }
-        } else if (!isOverlayVisible) {
-            runCatching { rootFocus.requestFocus() }
+        if (!showChannelDrawer) {
+            if (isOverlayVisible) {
+                delay(60L)
+                runCatching { primaryButtonFocus.requestFocus() }
+            } else {
+                runCatching { rootFocus.requestFocus() }
+            }
         }
     }
 
@@ -4594,6 +4596,7 @@ fun JoeVideoPlayerScreen(
             showChannelDrawer -> {
                 showChannelDrawer = false
                 interactionTick++
+                runCatching { rootFocus.requestFocus() }
             }
             isOverlayVisible -> {
                 isOverlayVisible = false
@@ -4708,35 +4711,35 @@ fun JoeVideoPlayerScreen(
                     interactionTick++
                     when (event.key) {
                         Key.DirectionCenter, Key.Enter -> {
-                            if (!isOverlayVisible) {
+                            if (!showChannelDrawer && !isOverlayVisible) {
                                 isOverlayVisible = true
                                 return@onPreviewKeyEvent true
                             }
                         }
                         Key.DirectionUp, Key.ChannelUp -> {
-                            if (!isOverlayVisible && !showChannelDrawer && isLiveMode) {
-                                switchChannelByOffset(-1)
+                            if (!showChannelDrawer && isLiveMode) {
+                                switchChannelByOffset(-1, keepOverlayBrief = true)
                                 return@onPreviewKeyEvent true
                             }
                         }
                         Key.DirectionDown, Key.ChannelDown -> {
-                            if (!isOverlayVisible && !showChannelDrawer && isLiveMode) {
-                                switchChannelByOffset(1)
+                            if (!showChannelDrawer && isLiveMode) {
+                                switchChannelByOffset(1, keepOverlayBrief = true)
                                 return@onPreviewKeyEvent true
-                            } else if (!isOverlayVisible) {
+                            } else if (!showChannelDrawer && !isOverlayVisible) {
                                 isOverlayVisible = true
                                 return@onPreviewKeyEvent true
                             }
                         }
                         Key.DirectionLeft -> {
-                            if (!isOverlayVisible && !showChannelDrawer && !isLiveMode) {
+                            if (!showChannelDrawer && !isLiveMode) {
                                 exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
                                 isOverlayVisible = true
                                 return@onPreviewKeyEvent true
                             }
                         }
                         Key.DirectionRight -> {
-                            if (!isOverlayVisible && !showChannelDrawer && !isLiveMode) {
+                            if (!showChannelDrawer && !isLiveMode) {
                                 val target = exoPlayer.currentPosition + 10_000L
                                 val maxDur = if (durationMs > 0L) durationMs else target
                                 exoPlayer.seekTo(target.coerceAtMost(maxDur))
@@ -4754,7 +4757,11 @@ fun JoeVideoPlayerScreen(
                 false
             }
             .clickable {
-                isOverlayVisible = !isOverlayVisible
+                if (showChannelDrawer) {
+                    showChannelDrawer = false
+                } else {
+                    isOverlayVisible = !isOverlayVisible
+                }
                 interactionTick++
             }
     ) {
@@ -4917,7 +4924,7 @@ fun JoeVideoPlayerScreen(
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = if (isLiveMode) "▲▼ Kanal Değiştir • GERİ Çıkış" else "◀▶ 10sn Sar • GERİ Çıkış",
+                            text = if (isLiveMode) "▲▼ Anında Kanal • GERİ Çıkış" else "◀▶ 10sn Sar • GERİ Çıkış",
                             color = pal.accentBright,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
