@@ -974,7 +974,7 @@ class JoeRemoteUploadServer(
                 RemotePlaylistPayload(
                     name = safeName,
                     type = PlaylistType.M3U,
-                    serverUrl = localFile.toURI().toString()
+                    serverUrl = localFile.absolutePath
                 )
             } else if (m3uUrl.isNotBlank()) {
                 RemotePlaylistPayload(
@@ -1485,20 +1485,44 @@ object JoePlaylistFetcher {
         }
     }
 
+    private fun resolveLocalFile(raw: String): File? {
+        val trimmed = raw.trim()
+        return when {
+            trimmed.startsWith("file:///", ignoreCase = true) -> {
+                val pathPart = URLDecoder.decode(trimmed.removePrefix("file://"), "UTF-8")
+                File(pathPart)
+            }
+            trimmed.startsWith("file:/", ignoreCase = true) -> {
+                val withoutScheme = trimmed.removePrefix("file:")
+                val normalizedPath = if (withoutScheme.startsWith("/")) withoutScheme else "/$withoutScheme"
+                File(URLDecoder.decode(normalizedPath, "UTF-8"))
+            }
+            trimmed.startsWith("/") -> File(trimmed)
+            else -> null
+        }
+    }
+
     private fun normalizeBaseUrl(rawUrl: String): String {
         var url = rawUrl.trim()
-        if (!url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith("file://")) {
+        if (url.startsWith("file:", ignoreCase = true) || url.startsWith("/")) {
+            return url
+        }
+        if (!url.startsWith("http://") && !url.startsWith("https://")) {
             url = "http://$url"
         }
-        return if (url.startsWith("file://")) url else url.trimEnd('/')
+        return url.trimEnd('/')
     }
 
     private fun readSourceText(rawUrl: String): String {
-        val url = normalizeBaseUrl(rawUrl)
-        if (url.startsWith("file://")) {
-            val file = File(URL(url).toURI())
-            return file.readText(StandardCharsets.UTF_8)
+        val trimmed = rawUrl.trim()
+        val localFile = resolveLocalFile(trimmed)
+        if (localFile != null) {
+            if (!localFile.exists() || !localFile.isFile) {
+                throw Exception("Yerel dosya bulunamadı: ${localFile.absolutePath}")
+            }
+            return localFile.readText(StandardCharsets.UTF_8)
         }
+        val url = normalizeBaseUrl(trimmed)
         val target = URL(url)
         val conn = (target.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
@@ -5656,18 +5680,17 @@ private fun parseQuickImportInput(raw: String, currentType: PlaylistType): Parse
         )
     }
 
-    if (text.startsWith("http://") || text.startsWith("https://") || text.startsWith("file://")) {
+    if (text.startsWith("http://") || text.startsWith("https://") || text.startsWith("file://") || text.startsWith("/")) {
         val targetType = when {
             text.contains("github.com") || text.contains("githubusercontent.com") -> PlaylistType.GITHUB
             currentType == PlaylistType.XTREAM && !text.contains(".m3u", ignoreCase = true) -> PlaylistType.XTREAM
             else -> PlaylistType.M3U
         }
         val hostOrFile = runCatching {
-            val u = URL(text)
-            if (u.protocol == "file") {
-                File(u.toURI()).nameWithoutExtension
+            if (text.startsWith("file:", ignoreCase = true) || text.startsWith("/")) {
+                File(text.removePrefix("file://").removePrefix("file:")).nameWithoutExtension
             } else {
-                u.host.removePrefix("www.")
+                URL(text).host.removePrefix("www.")
             }
         }.getOrDefault("Yeni Liste")
         return ParsedQuickImport(
@@ -5755,7 +5778,7 @@ private fun AddPlaylistDialog(
             val cachedFile = File(context.cacheDir, "local_playlist_${System.currentTimeMillis()}.m3u8")
             cachedFile.writeText(content, StandardCharsets.UTF_8)
             selectedType = PlaylistType.M3U
-            serverUrl = cachedFile.toURI().toString()
+            serverUrl = cachedFile.absolutePath
             if (name.isBlank()) name = displayName
             feedbackText = "\"$displayName\" dosyası hazırlandı."
         }.onFailure {
@@ -5765,13 +5788,13 @@ private fun AddPlaylistDialog(
 
     val effectiveName = name.trim().ifBlank {
         runCatching {
-            val normalized = if (serverUrl.trim().startsWith("http") || serverUrl.trim().startsWith("file")) {
-                serverUrl.trim()
+            val rawUrl = serverUrl.trim()
+            if (rawUrl.startsWith("file:", ignoreCase = true) || rawUrl.startsWith("/")) {
+                File(rawUrl.removePrefix("file://").removePrefix("file:")).nameWithoutExtension
             } else {
-                "http://${serverUrl.trim()}"
+                val normalized = if (rawUrl.startsWith("http")) rawUrl else "http://$rawUrl"
+                URL(normalized).host.removePrefix("www.")
             }
-            val u = URL(normalized)
-            if (u.protocol == "file") File(u.toURI()).nameWithoutExtension else u.host.removePrefix("www.")
         }.getOrDefault("").ifBlank { "Yeni Liste" }
     }
 
