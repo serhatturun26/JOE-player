@@ -95,6 +95,7 @@ import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -289,6 +290,8 @@ object JoeUiPrefs {
     private const val PREFS_NAME = "joe_ui_prefs"
     private const val KEY_THEME = "accent_theme"
     private const val KEY_COMPACT = "compact_list"
+    private const val KEY_RESIZE_MODE = "default_resize_mode_index"
+    private const val KEY_LIVE_PREVIEW = "live_mini_preview"
 
     fun loadTheme(context: Context): JoeAccentTheme {
         val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -313,6 +316,31 @@ object JoeUiPrefs {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_COMPACT, compact)
+            .apply()
+    }
+
+    fun loadDefaultResizeModeIndex(context: Context): Int {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_RESIZE_MODE, 1)
+            .coerceIn(0, 2)
+    }
+
+    fun saveDefaultResizeModeIndex(context: Context, index: Int) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_RESIZE_MODE, index.coerceIn(0, 2))
+            .apply()
+    }
+
+    fun loadLiveMiniPreview(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_LIVE_PREVIEW, true)
+    }
+
+    fun saveLiveMiniPreview(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_LIVE_PREVIEW, enabled)
             .apply()
     }
 }
@@ -1219,7 +1247,8 @@ enum class JoeTab(val label: String, val icon: ImageVector) {
     SERIES("Diziler", Icons.Rounded.Tv),
     MOVIES("Filmler", Icons.Rounded.Movie),
     BROWSER("Tarayıcı", Icons.Rounded.Language),
-    PLAYLISTS("Listeler", Icons.Rounded.PlaylistPlay)
+    PLAYLISTS("Listeler", Icons.Rounded.PlaylistPlay),
+    SETTINGS("Ayarlar", Icons.Rounded.Settings)
 }
 
 data class BrowserBookmark(
@@ -1313,6 +1342,18 @@ object JoeBrowserStorage {
             .edit()
             .putString(KEY_HISTORY, arr.toString())
             .apply()
+    }
+
+    fun clearHistory(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_HISTORY)
+            .apply()
+    }
+
+    fun resetBookmarksToDefault(context: Context): List<BrowserBookmark> {
+        saveBookmarks(context, defaultBookmarks)
+        return defaultBookmarks
     }
 }
 
@@ -2001,6 +2042,8 @@ fun JoeMainScreen() {
 
     var accentTheme by remember { mutableStateOf(JoeUiPrefs.loadTheme(context)) }
     var compactList by remember { mutableStateOf(JoeUiPrefs.loadCompactList(context)) }
+    var defaultResizeModeIndex by remember { mutableIntStateOf(JoeUiPrefs.loadDefaultResizeModeIndex(context)) }
+    var liveMiniPreview by remember { mutableStateOf(JoeUiPrefs.loadLiveMiniPreview(context)) }
     val palette = remember(accentTheme) { JoeColors.palette(accentTheme) }
 
     LaunchedEffect(Unit) {
@@ -2140,9 +2183,9 @@ fun JoeMainScreen() {
                     JoeTab.MOVIES -> MediaCategory.MOVIE
                     JoeTab.SERIES -> MediaCategory.SERIES
                     JoeTab.SEARCH -> null
-                    JoeTab.BROWSER, JoeTab.PLAYLISTS -> null
+                    JoeTab.BROWSER, JoeTab.PLAYLISTS, JoeTab.SETTINGS -> null
                 }
-                val cats = if (selectedTab == JoeTab.BROWSER || selectedTab == JoeTab.PLAYLISTS) {
+                val cats = if (selectedTab == JoeTab.BROWSER || selectedTab == JoeTab.PLAYLISTS || selectedTab == JoeTab.SETTINGS) {
                     emptyList()
                 } else {
                     val groups = allItems.asSequence()
@@ -2153,7 +2196,7 @@ fun JoeMainScreen() {
                         .toList()
                     listOf("Tümü") + groups
                 }
-                val items = if (selectedTab == JoeTab.BROWSER || selectedTab == JoeTab.PLAYLISTS) {
+                val items = if (selectedTab == JoeTab.BROWSER || selectedTab == JoeTab.PLAYLISTS || selectedTab == JoeTab.SETTINGS) {
                     emptyList()
                 } else {
                     filterTabItems(allItems, targetCat, selectedCategory, searchQuery)
@@ -2244,6 +2287,7 @@ fun JoeMainScreen() {
             JoeVideoPlayerScreen(
                 session = session,
                 channels = liveChannelsForDrawer,
+                initialResizeModeIndex = defaultResizeModeIndex,
                 onSelectChannel = { newChannel -> startStream(newChannel, newChannel.streamUrl) },
                 onSelectEpisode = { targetIndex, baseSeries, epList ->
                     val ep = epList.getOrNull(targetIndex)
@@ -2356,24 +2400,11 @@ fun JoeMainScreen() {
                             TvLeftNavRail(
                                 selectedTab = selectedTab,
                                 activePlaylistName = activePlaylist?.name,
-                                accentTheme = accentTheme,
-                                compactList = compactList,
                                 isRefreshing = isRefreshing,
                                 onSelectTab = {
                                     selectedTab = it
                                     selectedCategory = "Tümü"
                                     searchQuery = ""
-                                },
-                                onCycleTheme = {
-                                    val values = JoeAccentTheme.entries
-                                    val next = values[(values.indexOf(accentTheme) + 1) % values.size]
-                                    accentTheme = next
-                                    JoeUiPrefs.saveTheme(context, next)
-                                },
-                                onToggleCompact = {
-                                    val next = !compactList
-                                    compactList = next
-                                    JoeUiPrefs.saveCompactList(context, next)
                                 },
                                 onRefresh = {
                                     activePlaylist?.let { refreshPlaylist(it) }
@@ -2414,24 +2445,11 @@ fun JoeMainScreen() {
                         TvLeftNavRail(
                             selectedTab = selectedTab,
                             activePlaylistName = activePlaylist?.name,
-                            accentTheme = accentTheme,
-                            compactList = compactList,
                             isRefreshing = isRefreshing,
                             onSelectTab = {
                                 selectedTab = it
                                 selectedCategory = "Tümü"
                                 searchQuery = ""
-                            },
-                            onCycleTheme = {
-                                val values = JoeAccentTheme.entries
-                                val next = values[(values.indexOf(accentTheme) + 1) % values.size]
-                                accentTheme = next
-                                JoeUiPrefs.saveTheme(context, next)
-                            },
-                            onToggleCompact = {
-                                val next = !compactList
-                                compactList = next
-                                JoeUiPrefs.saveCompactList(context, next)
                             },
                             onRefresh = {
                                 activePlaylist?.let { refreshPlaylist(it) }
@@ -2454,12 +2472,71 @@ fun JoeMainScreen() {
                     }
                 }
 
+                selectedTab == JoeTab.SETTINGS -> {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        TvLeftNavRail(
+                            selectedTab = selectedTab,
+                            activePlaylistName = activePlaylist?.name,
+                            isRefreshing = isRefreshing,
+                            onSelectTab = {
+                                selectedTab = it
+                                selectedCategory = "Tümü"
+                                searchQuery = ""
+                            },
+                            onRefresh = {
+                                activePlaylist?.let { refreshPlaylist(it) }
+                            }
+                        )
+                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            SettingsManagementSection(
+                                accentTheme = accentTheme,
+                                compactList = compactList,
+                                defaultResizeModeIndex = defaultResizeModeIndex,
+                                liveMiniPreview = liveMiniPreview,
+                                activePlaylist = activePlaylist,
+                                isRefreshing = isRefreshing,
+                                onSelectTheme = { theme ->
+                                    accentTheme = theme
+                                    JoeUiPrefs.saveTheme(context, theme)
+                                    statusMessage = "Tema ${theme.label} olarak ayarlandı."
+                                },
+                                onToggleCompactList = {
+                                    val next = !compactList
+                                    compactList = next
+                                    JoeUiPrefs.saveCompactList(context, next)
+                                },
+                                onSelectResizeModeIndex = { idx ->
+                                    defaultResizeModeIndex = idx
+                                    JoeUiPrefs.saveDefaultResizeModeIndex(context, idx)
+                                },
+                                onToggleLiveMiniPreview = {
+                                    val next = !liveMiniPreview
+                                    liveMiniPreview = next
+                                    JoeUiPrefs.saveLiveMiniPreview(context, next)
+                                },
+                                onRefreshActivePlaylist = {
+                                    activePlaylist?.let { refreshPlaylist(it) }
+                                },
+                                onOpenQrScreen = { showQrUploadScreen = true },
+                                onClearBrowserHistory = {
+                                    JoeBrowserStorage.clearHistory(context)
+                                    statusMessage = "Tarayıcı geçmişi temizlendi."
+                                },
+                                onResetBookmarks = {
+                                    JoeBrowserStorage.resetBookmarksToDefault(context)
+                                    statusMessage = "Yer imleri varsayılana sıfırlandı."
+                                }
+                            )
+                        }
+                    }
+                }
+
                 else -> {
                     TvFourColumnGuideLayout(
                         selectedTab = selectedTab,
                         activePlaylist = activePlaylist,
-                        accentTheme = accentTheme,
                         compactList = compactList,
+                        liveMiniPreview = liveMiniPreview,
                         isRefreshing = isRefreshing,
                         categories = visibleCategories,
                         selectedCategory = selectedCategory,
@@ -2471,17 +2548,6 @@ fun JoeMainScreen() {
                             selectedTab = it
                             selectedCategory = "Tümü"
                             searchQuery = ""
-                        },
-                        onCycleTheme = {
-                            val values = JoeAccentTheme.entries
-                            val next = values[(values.indexOf(accentTheme) + 1) % values.size]
-                            accentTheme = next
-                            JoeUiPrefs.saveTheme(context, next)
-                        },
-                        onToggleCompact = {
-                            val next = !compactList
-                            compactList = next
-                            JoeUiPrefs.saveCompactList(context, next)
                         },
                         onRefresh = {
                             activePlaylist?.let { refreshPlaylist(it) }
@@ -2561,12 +2627,8 @@ fun JoeMainScreen() {
 private fun TvLeftNavRail(
     selectedTab: JoeTab,
     activePlaylistName: String?,
-    accentTheme: JoeAccentTheme,
-    compactList: Boolean,
     isRefreshing: Boolean,
     onSelectTab: (JoeTab) -> Unit,
-    onCycleTheme: () -> Unit,
-    onToggleCompact: () -> Unit,
     onRefresh: () -> Unit
 ) {
     val pal = LocalJoePalette.current
@@ -2657,41 +2719,19 @@ private fun TvLeftNavRail(
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             HorizontalDivider(color = pal.borderMuted.copy(alpha = 0.5f))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tvFocusableCard(
+                        onClick = { if (!isRefreshing) onRefresh() },
+                        shape = RoundedCornerShape(7.dp)
+                    )
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .tvFocusableCard(onClick = onCycleTheme, shape = RoundedCornerShape(7.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Palette,
-                        contentDescription = "Tema (${accentTheme.label})",
-                        tint = pal.accentBright,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .tvFocusableCard(onClick = onToggleCompact, shape = RoundedCornerShape(7.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (compactList) Icons.Rounded.ViewAgenda else Icons.Rounded.ViewCompact,
-                        contentDescription = "Görünüm",
-                        tint = if (compactList) pal.accentBright else pal.textSecondary,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .tvFocusableCard(onClick = { if (!isRefreshing) onRefresh() }, shape = RoundedCornerShape(7.dp)),
-                    contentAlignment = Alignment.Center
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
@@ -2699,6 +2739,325 @@ private fun TvLeftNavRail(
                         tint = if (isRefreshing) pal.textSecondary else pal.accentBright,
                         modifier = Modifier.size(15.dp)
                     )
+                    Text(
+                        text = "Yenile",
+                        color = if (isRefreshing) pal.textSecondary else pal.textPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsManagementSection(
+    accentTheme: JoeAccentTheme,
+    compactList: Boolean,
+    defaultResizeModeIndex: Int,
+    liveMiniPreview: Boolean,
+    activePlaylist: JoePlaylist?,
+    isRefreshing: Boolean,
+    onSelectTheme: (JoeAccentTheme) -> Unit,
+    onToggleCompactList: () -> Unit,
+    onSelectResizeModeIndex: (Int) -> Unit,
+    onToggleLiveMiniPreview: () -> Unit,
+    onRefreshActivePlaylist: () -> Unit,
+    onOpenQrScreen: () -> Unit,
+    onClearBrowserHistory: () -> Unit,
+    onResetBookmarks: () -> Unit
+) {
+    val pal = LocalJoePalette.current
+    val resizeLabels = listOf("Sığdır", "Tam Ekran", "Yakınlaştır")
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(pal.background),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Text(
+                text = "Ayarlar",
+                color = pal.textPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(pal.card)
+                    .border(1.dp, pal.borderMuted, RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Palette,
+                        contentDescription = null,
+                        tint = pal.accentBright,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Görünüm ve Tema",
+                        color = pal.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    JoeAccentTheme.entries.forEach { theme ->
+                        val active = accentTheme == theme
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .tvFocusableCard(
+                                    onClick = { onSelectTheme(theme) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    selectedColor = if (active) theme.primary.copy(alpha = 0.25f) else null
+                                )
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(theme.bright)
+                                )
+                                Text(
+                                    text = theme.label,
+                                    color = if (active) pal.accentBright else pal.textPrimary,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 12.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tvFocusableCard(onClick = onToggleCompactList, shape = RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = if (compactList) Icons.Rounded.ViewCompact else Icons.Rounded.ViewAgenda,
+                            contentDescription = null,
+                            tint = pal.accentBright,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Liste Yoğunluğu",
+                                color = pal.textPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Kategori ve kanal satır aralığı",
+                                color = pal.textSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                    Text(
+                        text = if (compactList) "Sıkışık" else "Standart",
+                        color = pal.accentBright,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(pal.card)
+                    .border(1.dp, pal.borderMuted, RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AspectRatio,
+                        contentDescription = null,
+                        tint = pal.accentBright,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Oynatma ve TV Rehberi",
+                        color = pal.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                }
+
+                Text(
+                    text = "Varsayılan Görüntü Modu",
+                    color = pal.textSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    resizeLabels.forEachIndexed { idx, label ->
+                        val selected = defaultResizeModeIndex == idx
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .tvFocusableCard(
+                                    onClick = { onSelectResizeModeIndex(idx) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    selectedColor = if (selected) pal.accentPrimary.copy(alpha = 0.25f) else null
+                                )
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) pal.accentBright else pal.textPrimary,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 12.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tvFocusableCard(onClick = onToggleLiveMiniPreview, shape = RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Rehberde Canlı Mini Önizleme",
+                            color = pal.textPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Düşük donanımlı cihazlarda kapatarak performansı artırabilirsin",
+                            color = pal.textSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (liveMiniPreview) "AÇIK" else "KAPALI",
+                        color = if (liveMiniPreview) pal.accentBright else pal.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(pal.card)
+                    .border(1.dp, pal.borderMuted, RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Liste, QR ve Tarayıcı",
+                    color = pal.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+                Text(
+                    text = "Aktif liste: ${activePlaylist?.name ?: "Yok"} • QR sunucu portu: 8765",
+                    color = pal.textSecondary,
+                    fontSize = 11.sp
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onRefreshActivePlaylist,
+                        enabled = activePlaylist != null && !isRefreshing,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = pal.accentPrimary,
+                            contentColor = pal.textPrimary
+                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Aktif Listeyi Yenile", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onOpenQrScreen,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("QR Ekranını Aç", color = pal.textPrimary, fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onClearBrowserHistory,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Geçmişi Temizle", color = pal.textPrimary, fontSize = 12.sp, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onResetBookmarks,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Yer İmlerini Sıfırla", color = pal.textPrimary, fontSize = 12.sp, maxLines = 1)
+                    }
                 }
             }
         }
@@ -2710,8 +3069,8 @@ private fun TvLeftNavRail(
 private fun TvFourColumnGuideLayout(
     selectedTab: JoeTab,
     activePlaylist: JoePlaylist?,
-    accentTheme: JoeAccentTheme,
     compactList: Boolean,
+    liveMiniPreview: Boolean,
     isRefreshing: Boolean,
     categories: List<String>,
     selectedCategory: String,
@@ -2719,8 +3078,6 @@ private fun TvFourColumnGuideLayout(
     items: List<JoeChannelItem>,
     previewItem: JoeChannelItem?,
     onSelectTab: (JoeTab) -> Unit,
-    onCycleTheme: () -> Unit,
-    onToggleCompact: () -> Unit,
     onRefresh: () -> Unit,
     onSearchChange: (String) -> Unit,
     onSelectCategory: (String) -> Unit,
@@ -2749,9 +3106,9 @@ private fun TvFourColumnGuideLayout(
             }
     }
 
-    LaunchedEffect(previewItem?.id, previewItem?.streamUrl) {
+    LaunchedEffect(previewItem?.id, previewItem?.streamUrl, liveMiniPreview) {
         val item = previewItem
-        if (item != null && item.category == MediaCategory.LIVE && item.streamUrl.isNotBlank()) {
+        if (liveMiniPreview && item != null && item.category == MediaCategory.LIVE && item.streamUrl.isNotBlank()) {
             delay(250L)
             miniPlayer.setMediaItem(MediaItem.fromUri(item.streamUrl))
             miniPlayer.prepare()
@@ -2784,12 +3141,8 @@ private fun TvFourColumnGuideLayout(
         TvLeftNavRail(
             selectedTab = selectedTab,
             activePlaylistName = activePlaylist?.name,
-            accentTheme = accentTheme,
-            compactList = compactList,
             isRefreshing = isRefreshing,
             onSelectTab = onSelectTab,
-            onCycleTheme = onCycleTheme,
-            onToggleCompact = onToggleCompact,
             onRefresh = onRefresh
         )
 
@@ -3042,7 +3395,7 @@ private fun TvFourColumnGuideLayout(
                 contentAlignment = Alignment.Center
             ) {
                 val active = previewItem
-                if (active != null && active.category == MediaCategory.LIVE && active.streamUrl.isNotBlank()) {
+                if (liveMiniPreview && active != null && active.category == MediaCategory.LIVE && active.streamUrl.isNotBlank()) {
                     AndroidView(
                         factory = { ctx ->
                             PlayerView(ctx).apply {
@@ -4544,6 +4897,7 @@ private fun MediaDetailDialog(
 fun JoeVideoPlayerScreen(
     session: JoePlaybackSession,
     channels: List<JoeChannelItem>,
+    initialResizeModeIndex: Int = 1,
     onSelectChannel: (JoeChannelItem) -> Unit,
     onSelectEpisode: (Int, JoeChannelItem, List<JoeEpisodeItem>) -> Unit,
     onClosePlayer: () -> Unit
@@ -4567,7 +4921,9 @@ fun JoeVideoPlayerScreen(
     var selectedTrackIndex by remember { mutableIntStateOf(0) }
     var selectedQualityIndex by remember { mutableIntStateOf(0) }
     var playbackSpeedIndex by remember { mutableIntStateOf(0) }
-    var resizeModeIndex by remember { mutableIntStateOf(1) }
+    var resizeModeIndex by remember(initialResizeModeIndex) {
+        mutableIntStateOf(initialResizeModeIndex.coerceIn(0, 2))
+    }
     var decoderFallbackAttempted by remember(streamUrl) { mutableStateOf(false) }
 
     var playerError by remember { mutableStateOf<String?>(null) }
