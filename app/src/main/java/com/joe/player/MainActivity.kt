@@ -2134,7 +2134,7 @@ fun JoeMainScreen() {
                 } else {
                     filterTabItems(allItems, targetCat, selectedCategory, searchQuery)
                 }
-                val liveList = allItems.filter { it.category == MediaCategory.LIVE }
+                val liveList = allItems.filter { it.category == MediaCategory.LIVE || it.isLive }
 
                 withContext(Dispatchers.Main) {
                     categoryList = cats
