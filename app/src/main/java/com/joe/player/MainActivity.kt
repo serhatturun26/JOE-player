@@ -1885,6 +1885,17 @@ fun JoeMainScreen() {
         var showBrowserScreen by remember { mutableStateOf(false) }
         var isBrowserFullscreen by remember { mutableStateOf(false) }
 
+        fun returnToEntryMenu() {
+            JoePlaybackRegistry.stopAll()
+            playbackSession = null
+            showBrowserScreen = false
+            isBrowserFullscreen = false
+            showQrUploadScreen = false
+            selectedTab = JoeTab.MOVIES
+            showLeftMenuRail = true
+            activity?.enableImmersiveFullScreen()
+        }
+
         fun nowFormatted(): String {
             return SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
         }
@@ -2051,6 +2062,8 @@ fun JoeMainScreen() {
                     activity?.enableImmersiveFullScreen()
                     if (shouldReturnBrowser) {
                         showBrowserScreen = true
+                    } else if (session.channel.isLive && session.episodes.isEmpty()) {
+                        returnToEntryMenu()
                     }
                 }
             )
@@ -2193,7 +2206,7 @@ fun JoeMainScreen() {
                                     showLeftMenuRail = true
                                 },
                                 onOpenMenuRail = {
-                                    showLeftMenuRail = !showLeftMenuRail
+                                    returnToEntryMenu()
                                 }
                             )
                         }
@@ -2336,6 +2349,10 @@ private fun TvSatelliteChannelBrowserScreen(
 ) {
     val pal = LocalJoePalette.current
     val context = LocalContext.current
+
+    BackHandler {
+        onOpenMenuRail()
+    }
 
     val sourceChannels = remember(liveItems, allItems) {
         if (liveItems.isNotEmpty()) liveItems else allItems.filter { it.streamUrl.isNotBlank() }
@@ -2650,7 +2667,7 @@ private fun TvSatelliteChannelBrowserScreen(
                     )
                 }
                 Text(
-                    text = if (activeColumn == 0) "◀ KATEGORİ SEÇİMİ • ▶ KANAL LİSTESİ" else "◀ KATEGORİ • OK İZLE",
+                    text = if (activeColumn == 0) "◀ KATEGORİ SEÇİMİ • ▶ KANAL LİSTESİ" else "◀ KATEGORİ • OK İZLE • GERİ MENÜ",
                     color = Color(0xFF38BDF8),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
