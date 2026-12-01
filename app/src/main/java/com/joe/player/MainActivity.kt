@@ -2605,15 +2605,58 @@ private fun TvSatelliteChannelBrowserScreen(
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            Color.Black.copy(alpha = 0.72f),
+                            Color.Black.copy(alpha = 0.78f),
                             Color.Black.copy(alpha = 0.45f),
-                            Color.Black.copy(alpha = 0.65f)
+                            Color.Black.copy(alpha = 0.72f)
                         )
                     )
                 )
         )
 
         Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.85f))
+                    .padding(horizontal = 24.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(Color(0xFFE11D48))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "UYDU / CANLI",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Text(
+                        text = previewChannel?.title?.let { "$it • $currentCategoryName" } ?: currentCategoryName,
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = if (activeColumn == 0) "◀ KATEGORİ SEÇİMİ • ▶ KANAL LİSTESİ" else "◀ KATEGORİ • OK İZLE",
+                    color = Color(0xFF38BDF8),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
             if (showSearchBox) {
                 Row(
                     modifier = Modifier
@@ -2656,7 +2699,7 @@ private fun TvSatelliteChannelBrowserScreen(
                 ) {
                     Text(
                         text = "Kategori:[${(selectedCategoryIndex + 1).coerceAtLeast(1)}/${categories.size.coerceAtLeast(1)}]",
-                        color = Color.White,
+                        color = if (activeColumn == 0) Color(0xFF38BDF8) else Color.White,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(bottom = 10.dp)
@@ -2719,7 +2762,7 @@ private fun TvSatelliteChannelBrowserScreen(
                     ) {
                         Text(
                             text = "[${if (filteredChannels.isEmpty()) 0 else selectedChannelIndex + 1}/${filteredChannels.size}]",
-                            color = Color.White,
+                            color = if (activeColumn == 1) Color(0xFF38BDF8) else Color.White,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
