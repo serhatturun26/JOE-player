@@ -2846,61 +2846,82 @@ private fun TvSatelliteChannelBrowserScreen(
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.80f))
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TvRemoteLegendChip(
-                        badgeText = "FAV",
-                        badgeBg = Color(0xFF0055CC),
-                        label = if (showFavoritesOnly) "Tümü" else "Favori liste",
-                        onClick = { showFavoritesOnly = !showFavoritesOnly }
-                    )
-                    TvRemoteLegendChip(
-                        badgeText = " ",
-                        badgeBg = Color(0xFF0077FF),
-                        label = "Menü",
-                        onClick = onOpenMenuRail
-                    )
-                    TvRemoteLegendChip(
-                        badgeText = " ",
-                        badgeBg = Color(0xFF00B85C),
-                        label = "Favorite",
-                        onClick = {
-                            val target = filteredChannels.getOrNull(selectedChannelIndex)
-                            if (target != null) {
-                                favoriteIds = if (favoriteIds.contains(target.id)) {
-                                    favoriteIds - target.id
-                                } else {
-                                    favoriteIds + target.id
-                                }
-                            }
+            TvSatelliteBottomBar(
+                showFavoritesOnly = showFavoritesOnly,
+                activeAudioLang = audioLangs[activeAudioLangIndex],
+                onToggleFavList = { showFavoritesOnly = !showFavoritesOnly },
+                onMenuClick = onOpenMenuRail,
+                onToggleFavoriteItem = {
+                    val target = filteredChannels.getOrNull(selectedChannelIndex)
+                    if (target != null) {
+                        favoriteIds = if (favoriteIds.contains(target.id)) {
+                            favoriteIds - target.id
+                        } else {
+                            favoriteIds + target.id
                         }
-                    )
-                    TvRemoteLegendChip(
-                        badgeText = " ",
-                        badgeBg = Color(0xFFE52424),
-                        label = "Dil: ${audioLangs[activeAudioLangIndex]}",
-                        onClick = {
-                            activeAudioLangIndex = (activeAudioLangIndex + 1) % audioLangs.size
-                        }
-                    )
-                    TvRemoteLegendChip(
-                        badgeText = " ",
-                        badgeBg = Color(0xFFEAB308),
-                        label = "Ara",
-                        onClick = { showSearchBox = !showSearchBox }
-                    )
-                }
-            }
+                    }
+                },
+                onCycleAudioLang = {
+                    activeAudioLangIndex = (activeAudioLangIndex + 1) % audioLangs.size
+                },
+                onToggleSearch = { showSearchBox = !showSearchBox }
+            )
+        }
+    }
+}
+
+@Composable
+private fun TvSatelliteBottomBar(
+    showFavoritesOnly: Boolean,
+    activeAudioLang: String,
+    onToggleFavList: () -> Unit,
+    onMenuClick: () -> Unit,
+    onToggleFavoriteItem: () -> Unit,
+    onCycleAudioLang: () -> Unit,
+    onToggleSearch: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color.Black.copy(alpha = 0.80f))
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TvRemoteLegendChip(
+                badgeText = "FAV",
+                badgeBg = Color(0xFF0055CC),
+                label = if (showFavoritesOnly) "Tümü" else "Favori liste",
+                onClick = onToggleFavList
+            )
+            TvRemoteLegendChip(
+                badgeText = " ",
+                badgeBg = Color(0xFF0077FF),
+                label = "Menü",
+                onClick = onMenuClick
+            )
+            TvRemoteLegendChip(
+                badgeText = " ",
+                badgeBg = Color(0xFF00B85C),
+                label = "Favorite",
+                onClick = onToggleFavoriteItem
+            )
+            TvRemoteLegendChip(
+                badgeText = " ",
+                badgeBg = Color(0xFFE52424),
+                label = "Dil: $activeAudioLang",
+                onClick = onCycleAudioLang
+            )
+            TvRemoteLegendChip(
+                badgeText = " ",
+                badgeBg = Color(0xFFEAB308),
+                label = "Ara",
+                onClick = onToggleSearch
+            )
         }
     }
 }
@@ -5152,9 +5173,8 @@ fun JoeVideoPlayerScreen(
 
     val primaryButtonFocus = remember { FocusRequester() }
     val retryButtonFocus = remember { FocusRequester() }
-    val firstChannelFocus = remember { FocusRequester() }
+    val drawerFocus = remember { FocusRequester() }
     val rootFocus = remember { FocusRequester() }
-    val channelListState = rememberLazyListState()
 
     val resizeModes = listOf(
         AspectRatioFrameLayout.RESIZE_MODE_FIT to "Sığdır",
@@ -5271,24 +5291,14 @@ fun JoeVideoPlayerScreen(
     }
 
     LaunchedEffect(isOverlayVisible, showChannelDrawer) {
-        if (!showChannelDrawer) {
-            if (isOverlayVisible) {
-                delay(60L)
-                runCatching { primaryButtonFocus.requestFocus() }
-            } else {
-                runCatching { rootFocus.requestFocus() }
-            }
-        }
-    }
-
-    LaunchedEffect(showChannelDrawer, currentChannel.id, channels.size) {
-        if (showChannelDrawer && channels.isNotEmpty()) {
-            val targetIndex = channels.indexOfFirst { it.id == currentChannel.id }
-            if (targetIndex >= 0) {
-                channelListState.scrollToItem((targetIndex - 2).coerceAtLeast(0))
-            }
-            delay(80L)
-            runCatching { firstChannelFocus.requestFocus() }
+        if (showChannelDrawer) {
+            delay(60L)
+            runCatching { drawerFocus.requestFocus() }
+        } else if (isOverlayVisible) {
+            delay(60L)
+            runCatching { primaryButtonFocus.requestFocus() }
+        } else {
+            runCatching { rootFocus.requestFocus() }
         }
     }
 
@@ -5603,7 +5613,7 @@ fun JoeVideoPlayerScreen(
         }
 
         AnimatedVisibility(
-            visible = isOverlayVisible && playerError == null,
+            visible = isOverlayVisible && playerError == null && !showChannelDrawer,
             enter = fadeIn(),
             exit = fadeOut()
         ) {
@@ -5867,99 +5877,386 @@ fun JoeVideoPlayerScreen(
             visible = showChannelDrawer && channels.isNotEmpty(),
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 20.dp, top = 54.dp, bottom = 70.dp)
-                .width(300.dp)
+            modifier = Modifier.fillMaxSize()
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(pal.surface.copy(alpha = 0.98f))
-                    .border(2.dp, pal.accentBright, RoundedCornerShape(14.dp))
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "KANAL LİSTESİ (${channels.size})",
-                        color = pal.accentBright,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                    Text(
-                        text = "GERİ: Kapat",
-                        color = pal.textSecondary,
-                        fontSize = 11.sp
-                    )
+            PlayerSatelliteChannelOverlay(
+                channels = channels,
+                currentChannel = currentChannel,
+                focusRequester = drawerFocus,
+                onDismiss = {
+                    showChannelDrawer = false
+                    interactionTick++
+                    runCatching { rootFocus.requestFocus() }
+                },
+                onSelectChannel = { chosen ->
+                    playerError = null
+                    isBuffering = true
+                    onSelectChannel(chosen)
+                    showChannelDrawer = false
+                    interactionTick++
                 }
-                LazyColumn(
-                    state = channelListState,
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    itemsIndexed(channels, key = { _, item -> item.id }) { idx, item ->
-                        val isCurrent = item.id == currentChannel.id
-                        var focused by remember { mutableStateOf(false) }
+            )
+        }
+    }
+}
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    if (idx == 0) Modifier.focusRequester(firstChannelFocus) else Modifier
-                                )
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    when {
-                                        focused -> pal.accentPrimary
-                                        isCurrent -> pal.accentPrimary.copy(alpha = 0.28f)
-                                        else -> pal.card
-                                    }
-                                )
-                                .border(
-                                    width = if (focused) 2.dp else 1.dp,
-                                    color = if (focused) pal.accentBright else pal.borderMuted.copy(alpha = 0.5f),
-                                    shape = RoundedCornerShape(8.dp)
-                                )
-                                .onFocusChanged { focused = it.isFocused }
-                                .focusable()
-                                .clickable {
-                                    playerError = null
-                                    isBuffering = true
-                                    onSelectChannel(item)
-                                    showChannelDrawer = false
-                                    interactionTick++
+@Composable
+private fun PlayerSatelliteChannelOverlay(
+    channels: List<JoeChannelItem>,
+    currentChannel: JoeChannelItem,
+    focusRequester: FocusRequester,
+    onDismiss: () -> Unit,
+    onSelectChannel: (JoeChannelItem) -> Unit
+) {
+    val categories = remember(channels) {
+        val distinct = channels.map { it.group.trim().ifBlank { "ULUSAL" } }.distinct()
+        listOf("TÜMÜ") + distinct
+    }
+
+    val initialCatIdx = remember(categories, currentChannel.group) {
+        val idx = categories.indexOfFirst {
+            it.equals(currentChannel.group.trim(), ignoreCase = true)
+        }
+        if (idx >= 0) idx else 0
+    }
+
+    var selectedCategoryIndex by remember { mutableIntStateOf(initialCatIdx) }
+    var activeColumn by remember { mutableIntStateOf(1) }
+    var favoriteIds by remember { mutableStateOf(setOf<String>()) }
+    var showFavoritesOnly by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var showSearchBox by remember { mutableStateOf(false) }
+    var activeAudioLangIndex by remember { mutableIntStateOf(0) }
+    val audioLangs = listOf("TR", "ORJ", "EN")
+
+    val currentCategoryName = categories.getOrElse(selectedCategoryIndex) { "TÜMÜ" }
+
+    val filteredChannels = remember(
+        channels,
+        currentCategoryName,
+        showFavoritesOnly,
+        favoriteIds,
+        searchQuery
+    ) {
+        channels.filter { ch ->
+            val catMatch = if (showFavoritesOnly) {
+                favoriteIds.contains(ch.id)
+            } else if (currentCategoryName == "TÜMÜ") {
+                true
+            } else {
+                val grp = ch.group.trim().uppercase(Locale.ROOT)
+                val catUpper = currentCategoryName.uppercase(Locale.ROOT)
+                grp == catUpper || grp.contains(catUpper) || catUpper.contains(grp)
+            }
+            val queryMatch = searchQuery.isBlank() ||
+                ch.title.contains(searchQuery.trim(), ignoreCase = true) ||
+                ch.group.contains(searchQuery.trim(), ignoreCase = true)
+            catMatch && queryMatch
+        }.ifEmpty {
+            if (searchQuery.isBlank() && !showFavoritesOnly) channels else emptyList()
+        }
+    }
+
+    val initialChIdx = remember(filteredChannels, currentChannel.id) {
+        filteredChannels.indexOfFirst { it.id == currentChannel.id }.coerceAtLeast(0)
+    }
+
+    var selectedChannelIndex by remember(currentCategoryName, showFavoritesOnly, searchQuery) {
+        mutableIntStateOf(if (currentCategoryName == categories.getOrNull(initialCatIdx)) initialChIdx else 0)
+    }
+
+    val categoryListState = rememberLazyListState()
+    val channelListState = rememberLazyListState()
+
+    LaunchedEffect(selectedCategoryIndex) {
+        if (categories.isNotEmpty()) {
+            categoryListState.animateScrollToItem(selectedCategoryIndex.coerceIn(0, categories.lastIndex))
+        }
+    }
+
+    LaunchedEffect(selectedChannelIndex, filteredChannels.size) {
+        if (filteredChannels.isNotEmpty()) {
+            channelListState.animateScrollToItem(selectedChannelIndex.coerceIn(0, filteredChannels.lastIndex))
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Black.copy(alpha = 0.80f),
+                        Color.Black.copy(alpha = 0.50f),
+                        Color.Black.copy(alpha = 0.72f)
+                    )
+                )
+            )
+            .focusRequester(focusRequester)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown) {
+                    when (event.key) {
+                        Key.DirectionLeft -> {
+                            activeColumn = 0
+                            true
+                        }
+                        Key.DirectionRight -> {
+                            activeColumn = 1
+                            true
+                        }
+                        Key.DirectionUp -> {
+                            if (activeColumn == 0) {
+                                if (categories.isNotEmpty()) {
+                                    selectedCategoryIndex =
+                                        (selectedCategoryIndex - 1 + categories.size) % categories.size
                                 }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "${idx + 1}",
-                                color = if (focused || isCurrent) Color.White else pal.textSecondary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.width(28.dp)
-                            )
-                            Text(
-                                text = item.title,
-                                color = Color.White,
-                                fontWeight = if (focused || isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
+                            } else {
+                                if (filteredChannels.isNotEmpty()) {
+                                    selectedChannelIndex =
+                                        (selectedChannelIndex - 1 + filteredChannels.size) % filteredChannels.size
+                                }
+                            }
+                            true
+                        }
+                        Key.DirectionDown -> {
+                            if (activeColumn == 0) {
+                                if (categories.isNotEmpty()) {
+                                    selectedCategoryIndex = (selectedCategoryIndex + 1) % categories.size
+                                }
+                            } else {
+                                if (filteredChannels.isNotEmpty()) {
+                                    selectedChannelIndex =
+                                        (selectedChannelIndex + 1) % filteredChannels.size
+                                }
+                            }
+                            true
+                        }
+                        Key.DirectionCenter, Key.Enter -> {
+                            if (activeColumn == 0) {
+                                activeColumn = 1
+                            } else {
+                                filteredChannels.getOrNull(selectedChannelIndex)?.let(onSelectChannel)
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                } else {
+                    false
+                }
+            }
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (showSearchBox) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.85f))
+                        .padding(horizontal = 24.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        placeholder = {
+                            Text("Kanal ara...", color = Color(0xFF94A3B8), fontSize = 13.sp)
+                        },
+                        textStyle = LocalTextStyle.current.copy(color = Color.White, fontSize = 13.sp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = {
+                        searchQuery = ""
+                        showSearchBox = false
+                    }) {
+                        Text("Kapat", color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(28.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(230.dp)
+                        .fillMaxHeight()
+                ) {
+                    Text(
+                        text = "Kategori:[${(selectedCategoryIndex + 1).coerceAtLeast(1)}/${categories.size.coerceAtLeast(1)}]",
+                        color = if (activeColumn == 0) Color(0xFF38BDF8) else Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    )
+
+                    LazyColumn(
+                        state = categoryListState,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        itemsIndexed(categories) { idx, catLabel ->
+                            val isSelected = idx == selectedCategoryIndex
+                            val isHighlighted = isSelected && activeColumn == 0
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            when {
+                                                isHighlighted -> Color(0xFF00A8E8)
+                                                isSelected -> Color.White.copy(alpha = 0.14f)
+                                                else -> Color.Transparent
+                                            }
+                                        )
+                                        .clickable {
+                                            selectedCategoryIndex = idx
+                                            activeColumn = 1
+                                            selectedChannelIndex = 0
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 9.dp)
+                                ) {
+                                    Text(
+                                        text = catLabel.uppercase(Locale.ROOT),
+                                        color = Color.White,
+                                        fontSize = 16.sp,
+                                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                HorizontalDivider(
+                                    thickness = 1.dp,
+                                    color = Color.White.copy(alpha = 0.35f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "[${if (filteredChannels.isEmpty()) 0 else selectedChannelIndex + 1}/${filteredChannels.size}]",
+                            color = if (activeColumn == 1) Color(0xFF38BDF8) else Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    LazyColumn(
+                        state = channelListState,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        itemsIndexed(filteredChannels, key = { _, item -> item.id }) { idx, ch ->
+                            val isSelected = idx == selectedChannelIndex
+                            val channelNo = String.format(Locale.ROOT, "%04d", idx + 1)
+
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            if (isSelected) Color(0xFF00A8E8) else Color.Transparent
+                                        )
+                                        .clickable {
+                                            selectedChannelIndex = idx
+                                            activeColumn = 1
+                                            onSelectChannel(ch)
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(44.dp)
+                                            .height(26.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(Color.White.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (ch.posterUrl.isNotBlank()) {
+                                            JoeNetworkPoster(
+                                                url = ch.posterUrl,
+                                                fallbackIcon = Icons.Rounded.LiveTv,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Text(
+                                                text = ch.title.take(3).uppercase(Locale.ROOT),
+                                                color = Color.White,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+
+                                    Text(
+                                        text = "$channelNo ${ch.title}",
+                                        color = Color.White,
+                                        fontSize = 17.sp,
+                                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+
+                                    if (favoriteIds.contains(ch.id)) {
+                                        Text(
+                                            text = "★",
+                                            color = Color(0xFFFBBF24),
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(
+                                    thickness = 1.dp,
+                                    color = Color.White.copy(alpha = 0.35f)
+                                )
+                            }
                         }
                     }
                 }
             }
+
+            TvSatelliteBottomBar(
+                showFavoritesOnly = showFavoritesOnly,
+                activeAudioLang = audioLangs[activeAudioLangIndex],
+                onToggleFavList = { showFavoritesOnly = !showFavoritesOnly },
+                onMenuClick = onDismiss,
+                onToggleFavoriteItem = {
+                    val target = filteredChannels.getOrNull(selectedChannelIndex)
+                    if (target != null) {
+                        favoriteIds = if (favoriteIds.contains(target.id)) {
+                            favoriteIds - target.id
+                        } else {
+                            favoriteIds + target.id
+                        }
+                    }
+                },
+                onCycleAudioLang = {
+                    activeAudioLangIndex = (activeAudioLangIndex + 1) % audioLangs.size
+                },
+                onToggleSearch = { showSearchBox = !showSearchBox }
+            )
         }
     }
 }
