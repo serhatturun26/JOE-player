@@ -1876,8 +1876,8 @@ fun JoeMainScreen() {
         var isRefreshing by remember { mutableStateOf(false) }
         var statusMessage by remember { mutableStateOf<String?>(null) }
 
-        var selectedTab by remember { mutableStateOf(JoeTab.LIVE) }
-        var showLeftMenuRail by remember { mutableStateOf(false) }
+        var selectedTab by remember { mutableStateOf(JoeTab.MOVIES) }
+        var showLeftMenuRail by remember { mutableStateOf(true) }
         var showQrUploadScreen by remember { mutableStateOf(playlists.isEmpty()) }
         var detailTarget by remember { mutableStateOf<JoeChannelItem?>(null) }
         var playbackSession by remember { mutableStateOf<JoePlaybackSession?>(null) }
@@ -1889,7 +1889,7 @@ fun JoeMainScreen() {
             return SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
         }
 
-        fun refreshPlaylist(playlist: JoePlaylist, switchToLiveOnSuccess: Boolean = false) {
+        fun refreshPlaylist(playlist: JoePlaylist, switchToMoviesOnSuccess: Boolean = false) {
             if (isRefreshing) return
             isRefreshing = true
             statusMessage = "\"${playlist.name}\" listesi indiriliyor ve içerikler hazırlanıyor..."
@@ -1908,9 +1908,10 @@ fun JoeMainScreen() {
                         allItems = fetchedItems
                     }
                     statusMessage = "\"${playlist.name}\" yüklendi (${fetchedItems.size} içerik)."
-                    if (switchToLiveOnSuccess) {
+                    if (switchToMoviesOnSuccess) {
                         showQrUploadScreen = false
-                        selectedTab = JoeTab.LIVE
+                        selectedTab = JoeTab.MOVIES
+                        showLeftMenuRail = true
                     }
                 }.onFailure { err ->
                     statusMessage = err.message ?: "Liste güncellenemedi."
@@ -1919,13 +1920,13 @@ fun JoeMainScreen() {
             }
         }
 
-        fun addPlaylist(newPlaylist: JoePlaylist, switchToLive: Boolean = true) {
+        fun addPlaylist(newPlaylist: JoePlaylist, switchToMovies: Boolean = true) {
             val updated = playlists + newPlaylist
             playlists = updated
             JoePlaylistStorage.savePlaylists(context, updated)
             activePlaylistId = newPlaylist.id
             JoePlaylistStorage.setActivePlaylistId(context, newPlaylist.id)
-            refreshPlaylist(newPlaylist, switchToLiveOnSuccess = switchToLive)
+            refreshPlaylist(newPlaylist, switchToMoviesOnSuccess = switchToMovies)
         }
 
         val currentAddPlaylistRef = rememberUpdatedState { payload: RemotePlaylistPayload ->
@@ -1941,7 +1942,7 @@ fun JoeMainScreen() {
                     password = payload.password,
                     lastUpdated = nowFormatted()
                 ),
-                switchToLive = true
+                switchToMovies = true
             )
         }
 
@@ -2078,7 +2079,7 @@ fun JoeMainScreen() {
                                 password = pass.trim(),
                                 lastUpdated = nowFormatted()
                             ),
-                            switchToLive = true
+                            switchToMovies = true
                         )
                         showAddPlaylistDialog = false
                     }
@@ -2284,7 +2285,7 @@ fun JoeMainScreen() {
                                 password = pass.trim(),
                                 lastUpdated = nowFormatted()
                             ),
-                            switchToLive = true
+                            switchToMovies = true
                         )
                         showAddPlaylistDialog = false
                     }
