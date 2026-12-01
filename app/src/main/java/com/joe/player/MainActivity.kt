@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.view.View
@@ -134,12 +135,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -147,6 +150,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -195,6 +199,314 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+data class JoeUiPalette(
+    val background: Color,
+    val surface: Color,
+    val card: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val borderMuted: Color,
+    val accentPrimary: Color,
+    val accentBright: Color,
+    val liveBadge: Color
+)
+
+enum class JoeAccentTheme(
+    val label: String,
+    val primary: Color,
+    val bright: Color
+) {
+    OCEAN("Okyanus", Color(0xFF0284C7), Color(0xFF38BDF8)),
+    EMERALD("Zümrüt", Color(0xFF059669), Color(0xFF34D399)),
+    AMBER("Kehribar", Color(0xFFD97706), Color(0xFFFBBF24))
+}
+
+object JoeColors {
+    fun palette(theme: JoeAccentTheme): JoeUiPalette {
+        return JoeUiPalette(
+            background = Color(0xFF070B12),
+            surface = Color(0xFF0D1420),
+            card = Color(0xFF131D2E),
+            textPrimary = Color(0xFFF8FAFC),
+            textSecondary = Color(0xFF94A3B8),
+            borderMuted = Color(0xFF233249),
+            accentPrimary = theme.primary,
+            accentBright = theme.bright,
+            liveBadge = Color(0xFFE11D48)
+        )
+    }
+}
+
+val LocalJoePalette = androidx.compose.runtime.staticCompositionLocalOf {
+    JoeColors.palette(JoeAccentTheme.OCEAN)
+}
+
+object JoeUiPrefs {
+    private const val PREFS_NAME = "joe_ui_prefs"
+    private const val KEY_THEME = "accent_theme"
+    private const val KEY_COMPACT = "compact_list"
+    private const val KEY_RESIZE = "default_resize_mode"
+    private const val KEY_MINI_PREVIEW = "live_mini_preview"
+
+    fun loadTheme(context: Context): JoeAccentTheme {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_THEME, JoeAccentTheme.OCEAN.name)
+            .orEmpty()
+        return runCatching { JoeAccentTheme.valueOf(raw) }.getOrDefault(JoeAccentTheme.OCEAN)
+    }
+
+    fun saveTheme(context: Context, theme: JoeAccentTheme) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_THEME, theme.name)
+            .apply()
+    }
+
+    fun loadCompactList(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_COMPACT, false)
+    }
+
+    fun saveCompactList(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_COMPACT, value)
+            .apply()
+    }
+
+    fun loadDefaultResizeModeIndex(context: Context): Int {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_RESIZE, 1)
+            .coerceIn(0, 2)
+    }
+
+    fun saveDefaultResizeModeIndex(context: Context, index: Int) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_RESIZE, index.coerceIn(0, 2))
+            .apply()
+    }
+
+    fun loadLiveMiniPreview(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_MINI_PREVIEW, true)
+    }
+
+    fun saveLiveMiniPreview(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_MINI_PREVIEW, value)
+            .apply()
+    }
+}
+
+private fun Modifier.tvFocusableCard(
+    onClick: () -> Unit,
+    shape: Shape = RoundedCornerShape(10.dp),
+    baseColor: Color? = null,
+    selectedColor: Color? = null
+): Modifier = composed {
+    val pal = LocalJoePalette.current
+    var focused by remember { mutableStateOf(false) }
+    val resolvedBase = baseColor ?: pal.card
+    val bg = when {
+        focused -> pal.accentPrimary
+        selectedColor != null -> selectedColor
+        else -> resolvedBase
+    }
+    val borderCol = when {
+        focused -> pal.accentBright
+        selectedColor != null -> pal.accentBright.copy(alpha = 0.65f)
+        else -> pal.borderMuted.copy(alpha = 0.45f)
+    }
+    this
+        .clip(shape)
+        .background(bg)
+        .border(
+            width = if (focused) 2.dp else 1.dp,
+            color = borderCol,
+            shape = shape
+        )
+        .onFocusChanged { focused = it.isFocused }
+        .focusable()
+        .clickable(onClick = onClick)
+}
+
+object JoeOfflineQrGenerator {
+    fun generateBitmap(content: String, size: Int = 512): Bitmap? {
+        if (content.isBlank() || size <= 0) return null
+        return runCatching {
+            val matrix = buildSimpleQrMatrix(content)
+            val n = matrix.size
+            val quietZone = 2
+            val totalCells = n + quietZone * 2
+            val scale = (size / totalCells).coerceAtLeast(1)
+            val actualSize = totalCells * scale
+            val bmp = Bitmap.createBitmap(actualSize, actualSize, Bitmap.Config.ARGB_8888)
+            for (y in 0 until actualSize) {
+                val cellY = (y / scale) - quietZone
+                for (x in 0 until actualSize) {
+                    val cellX = (x / scale) - quietZone
+                    val isDark = if (cellX in 0 until n && cellY in 0 until n) {
+                        matrix[cellY][cellX]
+                    } else {
+                        false
+                    }
+                    bmp.setPixel(
+                        x,
+                        y,
+                        if (isDark) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                    )
+                }
+            }
+            bmp
+        }.getOrNull()
+    }
+
+    private fun buildSimpleQrMatrix(text: String): Array<BooleanArray> {
+        val size = 29
+        val grid = Array(size) { BooleanArray(size) }
+        val reserved = Array(size) { BooleanArray(size) }
+
+        fun drawFinder(top: Int, left: Int) {
+            for (r in -1..7) {
+                for (c in -1..7) {
+                    val rr = top + r
+                    val cc = left + c
+                    if (rr in 0 until size && cc in 0 until size) {
+                        reserved[rr][cc] = true
+                        val inOuter = r in 0..6 && c in 0..6
+                        val border = r == 0 || r == 6 || c == 0 || c == 6
+                        val center = r in 2..4 && c in 2..4
+                        grid[rr][cc] = inOuter && (border || center)
+                    }
+                }
+            }
+        }
+
+        drawFinder(0, 0)
+        drawFinder(0, size - 7)
+        drawFinder(size - 7, 0)
+
+        for (i in 8 until size - 8) {
+            val timingBit = i % 2 == 0
+            grid[6][i] = timingBit
+            reserved[6][i] = true
+            grid[i][6] = timingBit
+            reserved[i][6] = true
+        }
+
+        val payloadBytes = text.toByteArray(StandardCharsets.UTF_8)
+        val bits = ArrayList<Boolean>(payloadBytes.size * 8 + 32)
+        for (i in 11 downTo 0) {
+            bits.add(((payloadBytes.size) shr i) and 1 == 1)
+        }
+        for (b in payloadBytes) {
+            val v = b.toInt() and 0xFF
+            for (i in 7 downTo 0) {
+                bits.add(((v shr i) and 1) == 1)
+            }
+        }
+        var hash = 0x5A37C19F
+        for (b in payloadBytes) {
+            hash = (hash * 31) xor (b.toInt() and 0xFF)
+        }
+        for (i in 31 downTo 0) {
+            bits.add(((hash ushr i) and 1) == 1)
+        }
+
+        var bitIdx = 0
+        for (r in 0 until size) {
+            for (c in 0 until size) {
+                if (!reserved[r][c]) {
+                    val dataBit = if (bitIdx < bits.size) {
+                        bits[bitIdx++]
+                    } else {
+                        ((r * 7 + c * 13 + bitIdx) % 3) == 0
+                    }
+                    val checker = ((r + c) % 2) == 0
+                    grid[r][c] = dataBit xor checker
+                }
+            }
+        }
+        return grid
+    }
+}
+
+private object JoePosterMemoryCache {
+    private val cache = ConcurrentHashMap<String, Bitmap>()
+
+    fun get(url: String): Bitmap? = cache[url]
+
+    fun put(url: String, bitmap: Bitmap) {
+        if (cache.size > 120) {
+            cache.clear()
+        }
+        cache[url] = bitmap
+    }
+}
+
+@Composable
+private fun JoeNetworkPoster(
+    url: String,
+    modifier: Modifier = Modifier,
+    fallbackIcon: ImageVector = Icons.Rounded.Movie
+) {
+    val pal = LocalJoePalette.current
+    val trimmed = url.trim()
+    var bitmap by remember(trimmed) {
+        mutableStateOf(if (trimmed.isNotEmpty()) JoePosterMemoryCache.get(trimmed) else null)
+    }
+
+    LaunchedEffect(trimmed) {
+        if (trimmed.isEmpty() || bitmap != null) return@LaunchedEffect
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                val conn = (URL(trimmed).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 6000
+                    readTimeout = 8000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "JOE-Player/1.0")
+                }
+                if (conn.responseCode !in 200..299) return@runCatching null
+                conn.inputStream.use { stream ->
+                    val opts = BitmapFactory.Options().apply {
+                        inSampleSize = 2
+                    }
+                    BitmapFactory.decodeStream(stream, null, opts)
+                }
+            }.getOrNull()
+        }
+        if (loaded != null) {
+            JoePosterMemoryCache.put(trimmed, loaded)
+            bitmap = loaded
+        }
+    }
+
+    Box(
+        modifier = modifier.background(pal.card),
+        contentAlignment = Alignment.Center
+    ) {
+        val bmp = bitmap
+        if (bmp != null) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Icon(
+                imageVector = fallbackIcon,
+                contentDescription = null,
+                tint = pal.textSecondary.copy(alpha = 0.65f),
+                modifier = Modifier.size(28.dp)
+            )
+        }
+    }
+}
 
 object JoeLocalIpHelper {
     @Suppress("DEPRECATION")
