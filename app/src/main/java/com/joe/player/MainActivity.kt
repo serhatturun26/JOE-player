@@ -8,10 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.wifi.WifiManager
 import android.os.Bundle
-import android.util.LruCache
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -89,7 +87,6 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PlayCircleFilled
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Radio
@@ -127,7 +124,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -144,7 +140,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -152,7 +147,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -202,496 +196,6 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
-
-enum class JoeAccentTheme(
-    val label: String,
-    val primary: Color,
-    val bright: Color
-) {
-    OCEAN("Okyanus", Color(0xFF00A8E8), Color(0xFF38BDF8)),
-    AMBER("Kehribar", Color(0xFFD97706), Color(0xFFFBBF24)),
-    EMERALD("Zümrüt", Color(0xFF059669), Color(0xFF34D399))
-}
-
-data class JoeUiPalette(
-    val background: Color,
-    val surface: Color,
-    val card: Color,
-    val accentPrimary: Color,
-    val accentBright: Color,
-    val borderMuted: Color,
-    val textPrimary: Color,
-    val textSecondary: Color,
-    val liveBadge: Color
-)
-
-object JoeColors {
-    val BackgroundDark = Color(0xFF070B12)
-    val SurfaceDark = Color(0xFF04070C)
-    val CardDark = Color(0xFF111927)
-    val RedPrimary = Color(0xFF00A8E8)
-    val RedBright = Color(0xFF38BDF8)
-    val RedMuted = Color(0xFF233249)
-    val TextPrimary = Color(0xFFF8FAFC)
-    val TextSecondary = Color(0xFF94A3B8)
-    val LiveBadge = Color(0xFFEF4444)
-
-    fun palette(theme: JoeAccentTheme): JoeUiPalette = JoeUiPalette(
-        background = BackgroundDark,
-        surface = SurfaceDark,
-        card = CardDark,
-        accentPrimary = theme.primary,
-        accentBright = theme.bright,
-        borderMuted = RedMuted,
-        textPrimary = TextPrimary,
-        textSecondary = TextSecondary,
-        liveBadge = LiveBadge
-    )
-}
-
-val LocalJoePalette = compositionLocalOf { JoeColors.palette(JoeAccentTheme.OCEAN) }
-
-@Composable
-fun Modifier.tvFocusableCard(
-    onClick: () -> Unit,
-    shape: RoundedCornerShape = RoundedCornerShape(10.dp),
-    baseColor: Color? = null,
-    selectedColor: Color? = null
-): Modifier {
-    val pal = LocalJoePalette.current
-    var focused by remember { mutableStateOf(false) }
-    val bg = when {
-        focused -> pal.accentPrimary.copy(alpha = 0.45f)
-        selectedColor != null -> selectedColor
-        baseColor != null -> baseColor
-        else -> pal.card
-    }
-    val borderColor = when {
-        focused -> Color.White
-        selectedColor != null -> pal.accentPrimary.copy(alpha = 0.75f)
-        else -> pal.borderMuted.copy(alpha = 0.55f)
-    }
-    return this
-        .clip(shape)
-        .background(bg)
-        .border(
-            width = if (focused) 2.dp else 1.dp,
-            color = borderColor,
-            shape = shape
-        )
-        .onFocusChanged { focused = it.isFocused }
-        .focusable()
-        .clickable(onClick = onClick)
-}
-
-object JoeUiPrefs {
-    private const val PREFS_NAME = "joe_ui_prefs"
-    private const val KEY_THEME = "accent_theme"
-    private const val KEY_COMPACT = "compact_list"
-    private const val KEY_RESIZE_MODE = "default_resize_mode_index"
-    private const val KEY_LIVE_PREVIEW = "live_mini_preview"
-
-    fun loadTheme(context: Context): JoeAccentTheme {
-        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_THEME, JoeAccentTheme.OCEAN.name)
-        return runCatching { JoeAccentTheme.valueOf(raw.orEmpty()) }
-            .getOrDefault(JoeAccentTheme.OCEAN)
-    }
-
-    fun saveTheme(context: Context, theme: JoeAccentTheme) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_THEME, theme.name)
-            .apply()
-    }
-
-    fun loadCompactList(context: Context): Boolean {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_COMPACT, false)
-    }
-
-    fun saveCompactList(context: Context, compact: Boolean) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_COMPACT, compact)
-            .apply()
-    }
-
-    fun loadDefaultResizeModeIndex(context: Context): Int {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getInt(KEY_RESIZE_MODE, 1)
-            .coerceIn(0, 2)
-    }
-
-    fun saveDefaultResizeModeIndex(context: Context, index: Int) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putInt(KEY_RESIZE_MODE, index.coerceIn(0, 2))
-            .apply()
-    }
-
-    fun loadLiveMiniPreview(context: Context): Boolean {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_LIVE_PREVIEW, true)
-    }
-
-    fun saveLiveMiniPreview(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_LIVE_PREVIEW, enabled)
-            .apply()
-    }
-}
-
-object JoeImageCache {
-    private val cache = object : LruCache<String, ImageBitmap>(64) {}
-
-    suspend fun load(urlString: String): ImageBitmap? {
-        if (urlString.isBlank()) return null
-        cache.get(urlString)?.let { return it }
-        return withContext(Dispatchers.IO) {
-            try {
-                val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 6000
-                    readTimeout = 6000
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "JOE-Player/1.0")
-                }
-                if (conn.responseCode in 200..299) {
-                    val options = BitmapFactory.Options().apply {
-                        inPreferredConfig = Bitmap.Config.RGB_565
-                        inSampleSize = 2
-                    }
-                    val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it, null, options) }
-                    val img = bmp?.asImageBitmap()
-                    if (img != null) {
-                        cache.put(urlString, img)
-                    }
-                    img
-                } else {
-                    null
-                }
-            } catch (_: Exception) {
-                null
-            }
-        }
-    }
-}
-
-@Composable
-fun JoeNetworkPoster(
-    url: String,
-    modifier: Modifier = Modifier,
-    fallbackIcon: ImageVector = Icons.Rounded.PlayCircleFilled
-) {
-    val pal = LocalJoePalette.current
-    var imageBitmap by remember(url) { mutableStateOf<ImageBitmap?>(null) }
-
-    LaunchedEffect(url) {
-        imageBitmap = JoeImageCache.load(url)
-    }
-
-    Box(
-        modifier = modifier.background(pal.surface),
-        contentAlignment = Alignment.Center
-    ) {
-        if (imageBitmap != null) {
-            Image(
-                bitmap = imageBitmap!!,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Icon(
-                imageVector = fallbackIcon,
-                contentDescription = null,
-                tint = pal.accentBright,
-                modifier = Modifier.size(34.dp)
-            )
-        }
-    }
-}
-
-object JoeOfflineQrGenerator {
-    private val GF_EXP = IntArray(512)
-    private val GF_LOG = IntArray(256)
-
-    init {
-        var x = 1
-        for (i in 0 until 255) {
-            GF_EXP[i] = x
-            GF_LOG[x] = i
-            x = x shl 1
-            if ((x and 0x100) != 0) {
-                x = x xor 0x11D
-            }
-        }
-        for (i in 255 until 512) {
-            GF_EXP[i] = GF_EXP[i - 255]
-        }
-    }
-
-    private fun gfMul(a: Int, b: Int): Int {
-        if (a == 0 || b == 0) return 0
-        return GF_EXP[GF_LOG[a] + GF_LOG[b]]
-    }
-
-    private fun buildRsGenerator(ecCount: Int): IntArray {
-        var poly = intArrayOf(1)
-        for (i in 0 until ecCount) {
-            val next = IntArray(poly.size + 1)
-            val factor = GF_EXP[i]
-            for (j in poly.indices) {
-                next[j] = next[j] xor poly[j]
-                next[j + 1] = next[j + 1] xor gfMul(poly[j], factor)
-            }
-            poly = next
-        }
-        return poly
-    }
-
-    private fun computeReedSolomon(data: IntArray, ecCount: Int): IntArray {
-        val gen = buildRsGenerator(ecCount)
-        val rem = IntArray(ecCount)
-        for (b in data) {
-            val factor = b xor rem[0]
-            for (i in 0 until ecCount - 1) {
-                rem[i] = rem[i + 1] xor gfMul(gen[i + 1], factor)
-            }
-            rem[ecCount - 1] = gfMul(gen[ecCount], factor)
-        }
-        return rem
-    }
-
-    fun generateBitmap(content: String, pixelSize: Int = 600): Bitmap {
-        val rawBytes = content.toByteArray(StandardCharsets.UTF_8)
-        val useV3 = rawBytes.size > 32
-        val version = if (useV3) 3 else 2
-        val size = if (useV3) 29 else 25
-        val dataCodewordsCount = if (useV3) 55 else 34
-        val ecCodewordsCount = if (useV3) 15 else 10
-        val payload = rawBytes.take(if (useV3) 53 else 32)
-
-        val dataCodewords = buildDataCodewords(payload, dataCodewordsCount)
-        val ecCodewords = computeReedSolomon(dataCodewords, ecCodewordsCount)
-
-        val allBits = ArrayList<Int>((dataCodewordsCount + ecCodewordsCount) * 8 + 7)
-        for (cw in dataCodewords) {
-            for (b in 7 downTo 0) allBits.add((cw shr b) and 1)
-        }
-        for (cw in ecCodewords) {
-            for (b in 7 downTo 0) allBits.add((cw shr b) and 1)
-        }
-        repeat(7) { allBits.add(0) }
-
-        val matrix = Array(size) { BooleanArray(size) }
-        val isFunction = Array(size) { BooleanArray(size) }
-
-        placeFinderWithSeparator(matrix, isFunction, size, 0, 0)
-        placeFinderWithSeparator(matrix, isFunction, size, size - 7, 0)
-        placeFinderWithSeparator(matrix, isFunction, size, 0, size - 7)
-
-        val alignCenter = if (version == 2) 18 else 22
-        placeAlignmentPattern(matrix, isFunction, size, alignCenter, alignCenter)
-        placeTimingPatterns(matrix, isFunction, size)
-
-        matrix[size - 8][8] = true
-        isFunction[size - 8][8] = true
-
-        reserveFormatModules(isFunction, size)
-        fillDataModules(matrix, isFunction, size, allBits)
-
-        for (r in 0 until size) {
-            for (c in 0 until size) {
-                if (!isFunction[r][c] && ((r + c) % 2 == 0)) {
-                    matrix[r][c] = !matrix[r][c]
-                }
-            }
-        }
-
-        placeFormatInfo(matrix, size, 0x77C4)
-
-        val quietZone = 4
-        val totalModules = size + quietZone * 2
-        val modulePx = (pixelSize / totalModules).coerceAtLeast(10)
-        val finalSize = totalModules * modulePx
-        val bmp = Bitmap.createBitmap(finalSize, finalSize, Bitmap.Config.ARGB_8888)
-
-        for (py in 0 until finalSize) {
-            val my = (py / modulePx) - quietZone
-            for (px in 0 until finalSize) {
-                val mx = (px / modulePx) - quietZone
-                val dark = my in 0 until size && mx in 0 until size && matrix[my][mx]
-                bmp.setPixel(
-                    px,
-                    py,
-                    if (dark) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-                )
-            }
-        }
-        return bmp
-    }
-
-    private fun buildDataCodewords(payload: List<Byte>, targetCount: Int): IntArray {
-        val bits = ArrayList<Int>(targetCount * 8)
-        bits.addAll(listOf(0, 1, 0, 0))
-        val len = payload.size
-        for (b in 7 downTo 0) {
-            bits.add((len shr b) and 1)
-        }
-        for (byteVal in payload) {
-            val v = byteVal.toInt() and 0xFF
-            for (b in 7 downTo 0) {
-                bits.add((v shr b) and 1)
-            }
-        }
-        val maxBits = targetCount * 8
-        repeat(4) {
-            if (bits.size < maxBits) bits.add(0)
-        }
-        while (bits.size % 8 != 0 && bits.size < maxBits) {
-            bits.add(0)
-        }
-        val codewords = IntArray(targetCount)
-        val byteLen = bits.size / 8
-        for (i in 0 until byteLen) {
-            var cw = 0
-            for (b in 0 until 8) {
-                cw = (cw shl 1) or bits[i * 8 + b]
-            }
-            codewords[i] = cw
-        }
-        val padBytes = intArrayOf(0xEC, 0x11)
-        for (i in byteLen until targetCount) {
-            codewords[i] = padBytes[(i - byteLen) % 2]
-        }
-        return codewords
-    }
-
-    private fun placeFinderWithSeparator(
-        matrix: Array<BooleanArray>,
-        isFunction: Array<BooleanArray>,
-        size: Int,
-        top: Int,
-        left: Int
-    ) {
-        for (r in -1..7) {
-            for (c in -1..7) {
-                val rr = top + r
-                val cc = left + c
-                if (rr in 0 until size && cc in 0 until size) {
-                    val inFinder = r in 0..6 && c in 0..6
-                    val onBorder = r == 0 || r == 6 || c == 0 || c == 6
-                    val inCenter = r in 2..4 && c in 2..4
-                    matrix[rr][cc] = inFinder && (onBorder || inCenter)
-                    isFunction[rr][cc] = true
-                }
-            }
-        }
-    }
-
-    private fun placeAlignmentPattern(
-        matrix: Array<BooleanArray>,
-        isFunction: Array<BooleanArray>,
-        size: Int,
-        centerR: Int,
-        centerC: Int
-    ) {
-        for (dr in -2..2) {
-            for (dc in -2..2) {
-                val rr = centerR + dr
-                val cc = centerC + dc
-                if (rr in 0 until size && cc in 0 until size && !isFunction[rr][cc]) {
-                    val d = maxOf(abs(dr), abs(dc))
-                    matrix[rr][cc] = d == 0 || d == 2
-                    isFunction[rr][cc] = true
-                }
-            }
-        }
-    }
-
-    private fun placeTimingPatterns(
-        matrix: Array<BooleanArray>,
-        isFunction: Array<BooleanArray>,
-        size: Int
-    ) {
-        for (i in 8 until size - 8) {
-            val dark = i % 2 == 0
-            if (!isFunction[6][i]) {
-                matrix[6][i] = dark
-                isFunction[6][i] = true
-            }
-            if (!isFunction[i][6]) {
-                matrix[i][6] = dark
-                isFunction[i][6] = true
-            }
-        }
-    }
-
-    private fun reserveFormatModules(isFunction: Array<BooleanArray>, size: Int) {
-        for (i in 0..8) {
-            if (i != 6) {
-                isFunction[8][i] = true
-                isFunction[i][8] = true
-            }
-        }
-        for (i in 0 until 8) {
-            isFunction[8][size - 1 - i] = true
-        }
-        for (i in 0 until 7) {
-            isFunction[size - 1 - i][8] = true
-        }
-    }
-
-    private fun fillDataModules(
-        matrix: Array<BooleanArray>,
-        isFunction: Array<BooleanArray>,
-        size: Int,
-        bits: List<Int>
-    ) {
-        var bitIdx = 0
-        var upward = true
-        var col = size - 1
-        while (col > 0) {
-            if (col == 6) col--
-            val rows = if (upward) (size - 1 downTo 0) else (0 until size)
-            for (r in rows) {
-                for (cOffset in 0..1) {
-                    val c = col - cOffset
-                    if (c in 0 until size && !isFunction[r][c]) {
-                        val bit = if (bitIdx < bits.size) bits[bitIdx] else 0
-                        matrix[r][c] = bit == 1
-                        bitIdx++
-                    }
-                }
-            }
-            upward = !upward
-            col -= 2
-        }
-    }
-
-    private fun placeFormatInfo(matrix: Array<BooleanArray>, size: Int, formatBits: Int) {
-        val topLeftCoords = listOf(
-            8 to 0, 8 to 1, 8 to 2, 8 to 3, 8 to 4, 8 to 5,
-            8 to 7, 8 to 8, 7 to 8,
-            5 to 8, 4 to 8, 3 to 8, 2 to 8, 1 to 8, 0 to 8
-        )
-        val otherCoords = listOf(
-            (size - 1) to 8, (size - 2) to 8, (size - 3) to 8, (size - 4) to 8,
-            (size - 5) to 8, (size - 6) to 8, (size - 7) to 8,
-            8 to (size - 8), 8 to (size - 7), 8 to (size - 6), 8 to (size - 5),
-            8 to (size - 4), 8 to (size - 3), 8 to (size - 2), 8 to (size - 1)
-        )
-        for (idx in 0..14) {
-            val bit = ((formatBits shr (14 - idx)) and 1) == 1
-            val (r1, c1) = topLeftCoords[idx]
-            val (r2, c2) = otherCoords[idx]
-            matrix[r1][c1] = bit
-            matrix[r2][c2] = bit
-        }
-    }
-}
 
 object JoeLocalIpHelper {
     @Suppress("DEPRECATION")
@@ -2062,6 +1566,7 @@ fun JoeMainScreen() {
         var statusMessage by remember { mutableStateOf<String?>(null) }
 
         var selectedTab by remember { mutableStateOf(JoeTab.LIVE) }
+        var showLeftMenuRail by remember { mutableStateOf(false) }
         var showQrUploadScreen by remember { mutableStateOf(playlists.isEmpty()) }
         var detailTarget by remember { mutableStateOf<JoeChannelItem?>(null) }
         var playbackSession by remember { mutableStateOf<JoePlaybackSession?>(null) }
@@ -2272,6 +1777,7 @@ fun JoeMainScreen() {
         }
 
         val hideChromeForBrowserFullscreen = showBrowserScreen && isBrowserFullscreen
+        val showSideMenu = !hideChromeForBrowserFullscreen && (selectedTab != JoeTab.LIVE || showLeftMenuRail)
 
         Column(
             modifier = Modifier
@@ -2317,13 +1823,16 @@ fun JoeMainScreen() {
             }
 
             Row(modifier = Modifier.fillMaxSize()) {
-                if (!hideChromeForBrowserFullscreen && selectedTab != JoeTab.LIVE) {
+                if (showSideMenu) {
                     TvPosterLeftNavRail(
                         selectedTab = selectedTab,
                         isBrowserActive = showBrowserScreen,
                         onSelectTab = { tab ->
                             showBrowserScreen = false
                             selectedTab = tab
+                            if (tab == JoeTab.LIVE) {
+                                showLeftMenuRail = false
+                            }
                         },
                         onQuickPlayLive = {
                             liveItems.firstOrNull()?.let { startStream(it, it.streamUrl) }
@@ -2367,7 +1876,13 @@ fun JoeMainScreen() {
                                 allItems = allItems,
                                 onPlayChannel = { ch -> startStream(ch, ch.streamUrl) },
                                 onOpenQrScreen = { showQrUploadScreen = true },
-                                onOpenSettings = { selectedTab = JoeTab.SETTINGS }
+                                onOpenSettings = {
+                                    selectedTab = JoeTab.SETTINGS
+                                    showLeftMenuRail = true
+                                },
+                                onOpenMenuRail = {
+                                    showLeftMenuRail = !showLeftMenuRail
+                                }
                             )
                         }
 
@@ -2495,7 +2010,6 @@ fun JoeMainScreen() {
         }
     }
 }
-
 @OptIn(UnstableApi::class)
 @Composable
 private fun TvSatelliteChannelBrowserScreen(
@@ -2504,7 +2018,8 @@ private fun TvSatelliteChannelBrowserScreen(
     allItems: List<JoeChannelItem>,
     onPlayChannel: (JoeChannelItem) -> Unit,
     onOpenQrScreen: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenMenuRail: () -> Unit
 ) {
     val pal = LocalJoePalette.current
     val context = LocalContext.current
@@ -2527,7 +2042,7 @@ private fun TvSatelliteChannelBrowserScreen(
     var selectedCategoryIndex by remember(categories.size) {
         mutableIntStateOf(if (categories.size > 1) 1 else 0)
     }
-    var activeColumn by remember { mutableIntStateOf(1) } // 0 = Kategoriler, 1 = Kanallar
+    var activeColumn by remember { mutableIntStateOf(1) }
     var selectedChannelIndex by remember { mutableIntStateOf(0) }
     var favoriteIds by remember { mutableStateOf(setOf<String>()) }
     var showFavoritesOnly by remember { mutableStateOf(false) }
@@ -2818,13 +2333,12 @@ private fun TvSatelliteChannelBrowserScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(horizontal = 28.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(32.dp)
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(28.dp)
             ) {
-                // SOL SÜTUN: KATEGORİLER
                 Column(
                     modifier = Modifier
-                        .width(240.dp)
+                        .width(230.dp)
                         .fillMaxHeight()
                 ) {
                     Text(
@@ -2878,7 +2392,6 @@ private fun TvSatelliteChannelBrowserScreen(
                     }
                 }
 
-                // SAĞ SÜTUN: KANAL LİSTESİ
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -2977,17 +2490,16 @@ private fun TvSatelliteChannelBrowserScreen(
                 }
             }
 
-            // ALT KISAYOL ÇUBUĞU (GÖRSELDEKİ RENKLİ TUŞ ŞERİDİ)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.78f))
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                    .background(Color.Black.copy(alpha = 0.80f))
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(22.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TvRemoteLegendChip(
@@ -2999,8 +2511,8 @@ private fun TvSatelliteChannelBrowserScreen(
                     TvRemoteLegendChip(
                         badgeText = " ",
                         badgeBg = Color(0xFF0077FF),
-                        label = "Menü / Ayarlar",
-                        onClick = onOpenSettings
+                        label = "Menü",
+                        onClick = onOpenMenuRail
                     )
                     TvRemoteLegendChip(
                         badgeText = " ",
