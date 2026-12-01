@@ -195,7 +195,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
-import kotlin.math.abs
 
 object JoeLocalIpHelper {
     @Suppress("DEPRECATION")
@@ -2010,6 +2009,7 @@ fun JoeMainScreen() {
         }
     }
 }
+
 @OptIn(UnstableApi::class)
 @Composable
 private fun TvSatelliteChannelBrowserScreen(
