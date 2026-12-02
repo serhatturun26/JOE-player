@@ -159,6 +159,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -470,24 +471,44 @@ object JoeOfflineQrGenerator {
 
 private object JoePosterMemoryCache {
     private val cache = ConcurrentHashMap<String, Bitmap>()
+    private val failedUrls = ConcurrentHashMap.newKeySet<String>()
 
     fun normalizeUrl(raw: String): String {
-        val cleaned = raw.trim().replace("\\/", "/")
-        if (cleaned.isEmpty() || cleaned.equals("null", ignoreCase = true)) return ""
+        val cleaned = raw.trim().replace("\\/", "/").replace(" ", "%20")
+        if (cleaned.isEmpty() || cleaned.equals("null", ignoreCase = true) || cleaned.equals("n/a", ignoreCase = true)) {
+            return ""
+        }
         return when {
             cleaned.startsWith("http://", ignoreCase = true) || cleaned.startsWith("https://", ignoreCase = true) -> cleaned
-            cleaned.startsWith("//") -> "http:$cleaned"
-            else -> cleaned
+            cleaned.startsWith("//") -> "https:$cleaned"
+            else -> ""
         }
     }
 
     fun get(url: String): Bitmap? = cache[url]
 
+    fun isFailed(url: String): Boolean = failedUrls.contains(url)
+
+    fun markFailed(url: String) {
+        if (failedUrls.size > 1200) {
+            failedUrls.clear()
+        }
+        failedUrls.add(url)
+    }
+
     fun put(url: String, bitmap: Bitmap) {
-        if (cache.size > 240) {
+        if (cache.size > 200) {
             cache.clear()
         }
         cache[url] = bitmap
+    }
+
+    fun rootOriginFor(urlString: String): String {
+        return runCatching {
+            val u = URL(urlString)
+            val portPart = if (u.port in 1..65535) ":${u.port}" else ""
+            "${u.protocol}://${u.host}$portPart/"
+        }.getOrDefault(urlString)
     }
 
     fun diskFile(context: Context, url: String): File {
@@ -502,6 +523,7 @@ private object JoePosterMemoryCache {
 private fun JoeNetworkPoster(
     url: String,
     modifier: Modifier = Modifier,
+    fallbackTitle: String = "",
     fallbackIcon: ImageVector = Icons.Rounded.Movie
 ) {
     val pal = LocalJoePalette.current
@@ -512,39 +534,50 @@ private fun JoeNetworkPoster(
     }
 
     LaunchedEffect(trimmed) {
-        if (trimmed.isEmpty() || bitmap != null) return@LaunchedEffect
+        if (trimmed.isEmpty() || bitmap != null || JoePosterMemoryCache.isFailed(trimmed)) return@LaunchedEffect
         val loaded = withContext(Dispatchers.IO) {
             val cacheFile = JoePosterMemoryCache.diskFile(context, trimmed)
             if (cacheFile.exists() && cacheFile.length() > 0L) {
                 val diskBmp = runCatching {
                     BitmapFactory.decodeFile(cacheFile.absolutePath)
                 }.getOrNull()
-                if (diskBmp != null) return@withContext diskBmp
+                if (diskBmp != null && diskBmp.width > 1 && diskBmp.height > 1) {
+                    return@withContext diskBmp
+                } else {
+                    runCatching { cacheFile.delete() }
+                }
             }
 
             val candidates = if (trimmed.startsWith("http://", ignoreCase = true)) {
-                listOf(trimmed, "https://" + trimmed.removePrefix("http://"))
+                listOf("https://" + trimmed.removePrefix("http://"), trimmed)
             } else {
                 listOf(trimmed)
             }
+
             for (candidate in candidates) {
                 val bmp = runCatching {
+                    val origin = JoePosterMemoryCache.rootOriginFor(candidate)
                     val conn = (URL(candidate).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 8000
-                        readTimeout = 10000
+                        connectTimeout = 5000
+                        readTimeout = 6500
                         instanceFollowRedirects = true
                         setRequestProperty(
                             "User-Agent",
                             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
                         )
-                        setRequestProperty("Referer", candidate)
-                        setRequestProperty("Accept", "image/webp,image/apng,image/jpeg,image/*,*/*;q=0.8")
+                        setRequestProperty("Referer", origin)
+                        setRequestProperty("Accept", "image/webp,image/apng,image/jpeg,image/png,image/*,*/*;q=0.8")
                     }
                     if (conn.responseCode !in 200..299) return@runCatching null
                     val rawBytes = conn.inputStream.use { it.readBytes() }
-                    if (rawBytes.isEmpty()) return@runCatching null
-                    runCatching { cacheFile.writeBytes(rawBytes) }
-                    BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+                    if (rawBytes.size < 128) return@runCatching null
+                    val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+                    if (decoded != null && decoded.width > 1 && decoded.height > 1) {
+                        runCatching { cacheFile.writeBytes(rawBytes) }
+                        decoded
+                    } else {
+                        null
+                    }
                 }.getOrNull()
                 if (bmp != null) return@withContext bmp
             }
@@ -553,6 +586,8 @@ private fun JoeNetworkPoster(
         if (loaded != null) {
             JoePosterMemoryCache.put(trimmed, loaded)
             bitmap = loaded
+        } else if (trimmed.isNotEmpty()) {
+            JoePosterMemoryCache.markFailed(trimmed)
         }
     }
 
@@ -569,12 +604,37 @@ private fun JoeNetworkPoster(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            Icon(
-                imageVector = fallbackIcon,
-                contentDescription = null,
-                tint = pal.textSecondary.copy(alpha = 0.65f),
-                modifier = Modifier.size(28.dp)
-            )
+            val shortLabel = remember(fallbackTitle) {
+                fallbackTitle.trim()
+                    .split(Regex("""\s+"""))
+                    .filter { it.isNotBlank() && !it.startsWith("202") && !it.startsWith("19") }
+                    .take(2)
+                    .joinToString(" ")
+                    .take(14)
+            }
+            Column(
+                modifier = Modifier.padding(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = fallbackIcon,
+                    contentDescription = null,
+                    tint = pal.accentBright.copy(alpha = 0.7f),
+                    modifier = Modifier.size(22.dp)
+                )
+                if (shortLabel.isNotBlank()) {
+                    Text(
+                        text = shortLabel,
+                        color = pal.textSecondary,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
         }
     }
 }
@@ -2254,7 +2314,7 @@ fun JoeMainScreen() {
             JoePlaylistStorage.savePlaylists(context, updated)
             activePlaylistId = newPlaylist.id
             JoePlaylistStorage.setActivePlaylistId(context, newPlaylist.id)
-            refreshPlaylist(newPlaylist, switchToMoviesOnSuccess = switchToMovies)
+            refreshPlaylist(newPlaylist, switchToMoviesSuccess = switchToMovies)
         }
 
         val currentAddPlaylistRef = rememberUpdatedState { payload: RemotePlaylistPayload ->
@@ -2952,6 +3012,7 @@ private fun TvSatelliteChannelBrowserScreen(
         } else {
             JoeNetworkPoster(
                 url = previewChannel?.posterUrl.orEmpty(),
+                fallbackTitle = previewChannel?.title.orEmpty(),
                 fallbackIcon = Icons.Rounded.LiveTv,
                 modifier = Modifier.fillMaxSize()
             )
@@ -3161,6 +3222,7 @@ private fun TvSatelliteChannelBrowserScreen(
                                         if (ch.posterUrl.isNotBlank()) {
                                             JoeNetworkPoster(
                                                 url = ch.posterUrl,
+                                                fallbackTitle = ch.title,
                                                 fallbackIcon = Icons.Rounded.LiveTv,
                                                 modifier = Modifier.fillMaxSize()
                                             )
@@ -3660,6 +3722,7 @@ private fun PosterGridSection(
                         ) {
                             JoeNetworkPoster(
                                 url = item.posterUrl,
+                                fallbackTitle = item.title,
                                 fallbackIcon = fallbackIcon,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -3768,6 +3831,7 @@ private fun PosterShelfRow(
                         ) {
                             JoeNetworkPoster(
                                 url = item.posterUrl,
+                                fallbackTitle = item.title,
                                 fallbackIcon = fallbackIcon,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -5540,6 +5604,7 @@ private fun MediaDetailDialog(
             ) {
                 JoeNetworkPoster(
                     url = detailItem.posterUrl,
+                    fallbackTitle = detailItem.title,
                     modifier = Modifier
                         .width(64.dp)
                         .height(92.dp)
@@ -6782,6 +6847,7 @@ private fun PlayerSatelliteChannelOverlay(
                                         if (ch.posterUrl.isNotBlank()) {
                                             JoeNetworkPoster(
                                                 url = ch.posterUrl,
+                                                fallbackTitle = ch.title,
                                                 fallbackIcon = Icons.Rounded.LiveTv,
                                                 modifier = Modifier.fillMaxSize()
                                             )
@@ -6929,43 +6995,54 @@ private fun parseQuickImportInput(raw: String, currentType: PlaylistType): Parse
             serverUrl = base,
             username = user,
             password = pass,
-            suggestedName = hostName.ifBlank { "Xtream Liste" }
+            suggestedName = hostName
         )
     }
 
-    val parts = text.split(Regex("""\s*\|\s*|\s*;\s*|\r?\n+"""))
-        .map { it.trim() }
-        .filter { it.isNotEmpty() }
-    if (parts.size >= 3 && !parts[0].startsWith("http://") && !parts[0].startsWith("https://")) {
-        val server = if (parts[0].contains(":")) "http://${parts[0]}" else parts[0]
-        val hostName = runCatching { URL(server).host.removePrefix("www.") }.getOrDefault(parts[0])
+    val serverMatch = Regex("""(?:server|host|url)\s*[:=]\s*(https?://[^\s,;]+)""", RegexOption.IGNORE_CASE).find(text)
+    val userMatch = Regex("""(?:user|username|kullanici|kullanıcı)\s*[:=]\s*([^\s,;\n]+)""", RegexOption.IGNORE_CASE).find(text)
+    val passMatch = Regex("""(?:pass|password|sifre|şifre)\s*[:=]\s*([^\s,;\n]+)""", RegexOption.IGNORE_CASE).find(text)
+    if (serverMatch != null && userMatch != null && passMatch != null) {
+        val base = serverMatch.groupValues[1].trim().trimEnd('/')
+        val hostName = runCatching { URL(base).host.removePrefix("www.") }.getOrDefault(base)
         return ParsedQuickImport(
             type = PlaylistType.XTREAM,
-            serverUrl = server,
-            username = parts[1],
-            password = parts[2],
-            suggestedName = hostName.ifBlank { "Xtream Liste" }
+            serverUrl = base,
+            username = userMatch.groupValues[1].trim(),
+            password = passMatch.groupValues[1].trim(),
+            suggestedName = hostName
         )
     }
 
-    if (text.startsWith("http://") || text.startsWith("https://") || text.startsWith("file://") || text.startsWith("/")) {
-        val targetType = when {
-            text.contains("github.com") || text.contains("githubusercontent.com") -> PlaylistType.GITHUB
-            currentType == PlaylistType.XTREAM && !text.contains(".m3u", ignoreCase = true) -> PlaylistType.XTREAM
-            else -> PlaylistType.M3U
+    val linkMatch = Regex("""https?://[^\s"'<>]+""", RegexOption.IGNORE_CASE).find(text)
+    if (linkMatch != null) {
+        val url = linkMatch.value.trim()
+        val hostName = runCatching { URL(url).host.removePrefix("www.") }.getOrDefault(url)
+        val detectedType = if (url.contains("github.com", ignoreCase = true) || url.contains("raw.githubusercontent.com", ignoreCase = true)) {
+            PlaylistType.GITHUB
+        } else {
+            PlaylistType.M3U
         }
-        val hostOrFile = runCatching {
-            if (text.startsWith("file:", ignoreCase = true) || text.startsWith("/")) {
-                File(text.removePrefix("file://").removePrefix("file:")).nameWithoutExtension
-            } else {
-                URL(text).host.removePrefix("www.")
-            }
-        }.getOrDefault("Yeni Liste")
         return ParsedQuickImport(
-            type = targetType,
-            serverUrl = text,
-            suggestedName = hostOrFile.ifBlank { "Yeni Liste" }
+            type = detectedType,
+            serverUrl = url,
+            suggestedName = hostName
         )
+    }
+
+    if (currentType == PlaylistType.XTREAM) {
+        val tokens = text.split(Regex("""[\s|;]+""")).filter { it.isNotBlank() }
+        if (tokens.size >= 3) {
+            val base = tokens[0].trim().trimEnd('/')
+            val hostName = runCatching { URL(base).host.removePrefix("www.") }.getOrDefault(base)
+            return ParsedQuickImport(
+                type = PlaylistType.XTREAM,
+                serverUrl = base,
+                username = tokens[1].trim(),
+                password = tokens[2].trim(),
+                suggestedName = hostName
+            )
+        }
     }
 
     return null
@@ -6986,44 +7063,53 @@ private fun AddPlaylistDialog(
     var quickPasteText by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
 
-    fun applyQuickText(raw: String) {
-        val parsed = parseQuickImportInput(raw, selectedType)
-        if (parsed == null) {
-            errorText = "Yapıştırılan metin tanınamadı. Sunucu/M3U bağlantısı veya sunucu|kullanıcı|şifre girin."
-            return
-        }
-        selectedType = parsed.type
-        serverUrl = parsed.serverUrl
-        if (parsed.username.isNotEmpty()) username = parsed.username
-        if (parsed.password.isNotEmpty()) password = parsed.password
-        if (name.isBlank() && parsed.suggestedName.isNotBlank()) {
-            name = parsed.suggestedName
-        }
-        errorText = null
-    }
-
-    val m3uFilePicker = rememberLauncherForActivityResult(
+    val m3uFilePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             runCatching {
-                val inputStream = context.contentResolver.openInputStream(uri)
-                val content = inputStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }
-                if (!content.isNullOrBlank()) {
-                    val tempFile = File(context.cacheDir, "local_${System.currentTimeMillis()}.m3u8")
-                    tempFile.writeText(content, StandardCharsets.UTF_8)
-                    selectedType = PlaylistType.M3U
-                    serverUrl = tempFile.absolutePath
-                    if (name.isBlank()) {
-                        name = "Yerel M3U8 Liste"
+                val input = context.contentResolver.openInputStream(uri) ?: return@runCatching
+                val fileName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx >= 0 && cursor.moveToFirst()) cursor.getString(nameIdx) else null
+                } ?: "m3u_liste.m3u8"
+                val destFile = File(context.cacheDir, "picked_${System.currentTimeMillis()}_$fileName")
+                input.use { ins ->
+                    destFile.outputStream().use { outs ->
+                        ins.copyTo(outs)
                     }
-                    errorText = null
-                } else {
-                    errorText = "Seçilen dosya boş görünüyor."
                 }
+                selectedType = PlaylistType.M3U
+                serverUrl = destFile.absolutePath
+                if (name.isBlank()) {
+                    name = fileName.substringBeforeLast('.').ifBlank { "Yerel M3U8 Liste" }
+                }
+                errorText = null
             }.onFailure {
-                errorText = "Dosya okunamadı: ${it.message}"
+                errorText = "Dosya okunamadı: ${it.message ?: "Bilinmeyen hata"}"
             }
+        }
+    }
+
+    fun pasteFromClipboardIntoQuickBox() {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
+        if (clip.isEmpty()) {
+            errorText = "Panoda yapıştırılacak metin bulunamadı."
+            return
+        }
+        quickPasteText = clip
+        val parsed = parseQuickImportInput(clip, selectedType)
+        if (parsed != null) {
+            selectedType = parsed.type
+            serverUrl = parsed.serverUrl
+            if (parsed.username.isNotBlank()) username = parsed.username
+            if (parsed.password.isNotBlank()) password = parsed.password
+            if (name.isBlank() && parsed.suggestedName.isNotBlank()) name = parsed.suggestedName
+            errorText = null
+        } else {
+            serverUrl = clip
+            errorText = null
         }
     }
 
@@ -7033,11 +7119,27 @@ private fun AddPlaylistDialog(
         titleContentColor = pal.textPrimary,
         textContentColor = pal.textSecondary,
         title = {
-            Text(
-                text = "Yeni Liste Ekle",
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Yeni Liste Ekle", fontWeight = FontWeight.Bold)
+                OutlinedButton(
+                    onClick = { pasteFromClipboardIntoQuickBox() },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentPaste,
+                        contentDescription = null,
+                        tint = pal.accentBright,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Yapıştır", color = pal.textPrimary, fontSize = 11.sp, maxLines = 1)
+                }
+            }
         },
         text = {
             Column(
@@ -7046,107 +7148,61 @@ private fun AddPlaylistDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                OutlinedTextField(
+                    value = quickPasteText,
+                    onValueChange = { typed ->
+                        quickPasteText = typed
+                        val parsed = parseQuickImportInput(typed, selectedType)
+                        if (parsed != null) {
+                            selectedType = parsed.type
+                            serverUrl = parsed.serverUrl
+                            if (parsed.username.isNotBlank()) username = parsed.username
+                            if (parsed.password.isNotBlank()) password = parsed.password
+                            if (name.isBlank() && parsed.suggestedName.isNotBlank()) name = parsed.suggestedName
+                        }
+                    },
+                    label = { Text("Hızlı Yapıştır (Xtream veya M3U8)", color = pal.accentBright, fontSize = 11.sp) },
+                    placeholder = { Text("URL, M3U8 veya kullanıcı/şifre yapıştır...", color = pal.textSecondary, fontSize = 11.sp) },
+                    singleLine = true,
+                    textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     PlaylistType.entries.forEach { type ->
-                        val isSelected = selectedType == type
+                        val active = selectedType == type
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (isSelected) pal.accentPrimary else pal.surface)
+                                .background(if (active) pal.accentPrimary else pal.surface)
                                 .border(
-                                    width = 1.dp,
-                                    color = if (isSelected) pal.accentBright else pal.borderMuted,
-                                    shape = RoundedCornerShape(8.dp)
+                                    1.dp,
+                                    if (active) pal.accentBright else pal.borderMuted,
+                                    RoundedCornerShape(8.dp)
                                 )
-                                .clickable {
-                                    selectedType = type
-                                    errorText = null
-                                }
-                                .padding(vertical = 8.dp),
+                                .clickable { selectedType = type }
+                                .padding(vertical = 7.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = type.label,
-                                color = if (isSelected) pal.textPrimary else pal.textSecondary,
+                                color = if (active) Color.White else pal.textSecondary,
                                 fontSize = 11.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
                         }
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = quickPasteText,
-                        onValueChange = { quickPasteText = it },
-                        label = { Text("Hızlı Yapıştır (M3U / Xtream)", fontSize = 11.sp) },
-                        singleLine = true,
-                        textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            val clipStr = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                            if (clipStr.isNotBlank()) {
-                                quickPasteText = clipStr
-                                applyQuickText(clipStr)
-                            } else if (quickPasteText.isNotBlank()) {
-                                applyQuickText(quickPasteText)
-                            } else {
-                                errorText = "Panoda yapıştırılacak metin bulunamadı."
-                            }
-                        },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentPaste,
-                            contentDescription = "Yapıştır",
-                            tint = pal.accentBright,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Yapıştır", color = pal.textPrimary, fontSize = 11.sp)
-                    }
-                }
-
-                if (selectedType == PlaylistType.M3U) {
-                    OutlinedButton(
-                        onClick = {
-                            m3uFilePicker.launch(arrayOf("*/*"))
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FileOpen,
-                            contentDescription = null,
-                            tint = pal.accentBright,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Cihazdan .m3u / .m3u8 Dosyası Seç",
-                            color = pal.textPrimary,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Liste Adı", fontSize = 11.sp) },
+                    label = { Text("Liste Adı", color = pal.textSecondary, fontSize = 12.sp) },
+                    placeholder = { Text("Örn: Ev TV", color = pal.textSecondary, fontSize = 12.sp) },
                     singleLine = true,
-                    textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
+                    textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 13.sp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -7155,77 +7211,95 @@ private fun AddPlaylistDialog(
                     onValueChange = { serverUrl = it },
                     label = {
                         Text(
-                            text = when (selectedType) {
-                                PlaylistType.XTREAM -> "Sunucu URL (ör. http://sunucu:8080)"
-                                PlaylistType.M3U -> "M3U / M3U8 Bağlantısı veya Dosya Yolu"
-                                PlaylistType.GITHUB -> "GitHub Raw .m3u / .m3u8 URL"
-                            },
-                            fontSize = 11.sp
+                            if (selectedType == PlaylistType.XTREAM) "Sunucu URL" else "M3U / M3U8 / GitHub URL veya Dosya",
+                            color = pal.textSecondary,
+                            fontSize = 12.sp
+                        )
+                    },
+                    placeholder = {
+                        Text(
+                            if (selectedType == PlaylistType.XTREAM) "http://sunucu:8080" else "https://.../liste.m3u8",
+                            color = pal.textSecondary,
+                            fontSize = 12.sp
                         )
                     },
                     singleLine = true,
-                    textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
+                    textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 13.sp),
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                if (selectedType != PlaylistType.XTREAM) {
+                    OutlinedButton(
+                        onClick = {
+                            m3uFilePickerLauncher.launch(
+                                arrayOf("*/*")
+                            )
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileOpen,
+                            contentDescription = null,
+                            tint = pal.accentBright,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Cihazdan .m3u / .m3u8 Dosyası Seç", color = pal.textPrimary, fontSize = 12.sp, maxLines = 1)
+                    }
+                }
 
                 if (selectedType == PlaylistType.XTREAM) {
                     OutlinedTextField(
                         value = username,
                         onValueChange = { username = it },
-                        label = { Text("Kullanıcı Adı", fontSize = 11.sp) },
+                        label = { Text("Kullanıcı Adı", color = pal.textSecondary, fontSize = 12.sp) },
                         singleLine = true,
-                        textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
+                        textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 13.sp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text("Şifre", fontSize = 11.sp) },
+                        label = { Text("Şifre", color = pal.textSecondary, fontSize = 12.sp) },
                         singleLine = true,
-                        textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
+                        textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 13.sp),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
 
-                if (errorText != null) {
-                    Text(
-                        text = errorText!!,
-                        color = pal.liveBadge,
-                        fontSize = 11.sp
-                    )
+                errorText?.let {
+                    Text(text = it, color = pal.liveBadge, fontSize = 12.sp)
                 }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    if (quickPasteText.isNotBlank() && serverUrl.isBlank()) {
-                        applyQuickText(quickPasteText)
-                        if (serverUrl.isBlank()) return@Button
-                    }
-                    if (serverUrl.isBlank()) {
-                        errorText = "Lütfen bir sunucu adresi veya liste bağlantısı girin."
+                    val trimmedUrl = serverUrl.trim()
+                    if (trimmedUrl.isEmpty()) {
+                        errorText = "Lütfen bağlantı veya dosya seçin."
                         return@Button
                     }
                     if (selectedType == PlaylistType.XTREAM && (username.isBlank() || password.isBlank())) {
-                        errorText = "Xtream için kullanıcı adı ve şifre zorunludur."
+                        errorText = "Xtream için kullanıcı adı ve şifre gerekli."
                         return@Button
                     }
-                    val finalName = name.ifBlank {
+                    val finalName = name.trim().ifBlank {
                         when (selectedType) {
                             PlaylistType.XTREAM -> "Xtream Liste"
                             PlaylistType.M3U -> "M3U8 Liste"
                             PlaylistType.GITHUB -> "GitHub Liste"
                         }
                     }
-                    onSave(finalName, selectedType, serverUrl, username, password)
+                    onSave(finalName, selectedType, trimmedUrl, username, password)
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = pal.accentPrimary,
                     contentColor = pal.textPrimary
                 )
             ) {
-                Text("Kaydet ve Yükle", fontWeight = FontWeight.Bold)
+                Text("Kaydet", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
