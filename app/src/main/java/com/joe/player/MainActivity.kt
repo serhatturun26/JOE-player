@@ -2262,6 +2262,10 @@ fun JoeMainScreen() {
         var showBrowserScreen by remember { mutableStateOf(false) }
         var isBrowserFullscreen by remember { mutableStateOf(false) }
 
+        var liveSelectedCategoryIndex by remember { mutableIntStateOf(0) }
+        var liveSelectedChannelIndex by remember { mutableIntStateOf(0) }
+        var liveShowFavoritesOnly by remember { mutableStateOf(false) }
+
         fun returnToEntryMenu() {
             JoePlaybackRegistry.stopAll()
             playbackSession = null
@@ -2440,7 +2444,8 @@ fun JoeMainScreen() {
                     if (shouldReturnBrowser) {
                         showBrowserScreen = true
                     } else if (session.channel.isLive && session.episodes.isEmpty()) {
-                        returnToEntryMenu()
+                        selectedTab = JoeTab.LIVE
+                        showLeftMenuRail = false
                     }
                 }
             )
@@ -2576,6 +2581,12 @@ fun JoeMainScreen() {
                                 hasActivePlaylist = activePlaylist != null,
                                 liveItems = liveItems,
                                 allItems = allItems,
+                                selectedCategoryIndex = liveSelectedCategoryIndex,
+                                selectedChannelIndex = liveSelectedChannelIndex,
+                                showFavoritesOnly = liveShowFavoritesOnly,
+                                onCategoryIndexChange = { liveSelectedCategoryIndex = it },
+                                onChannelIndexChange = { liveSelectedChannelIndex = it },
+                                onShowFavoritesOnlyChange = { liveShowFavoritesOnly = it },
                                 onPlayChannel = { ch -> startStream(ch, ch.streamUrl) },
                                 onOpenQrScreen = { showQrUploadScreen = true },
                                 onOpenSettings = {
@@ -2743,6 +2754,12 @@ private fun TvSatelliteChannelBrowserScreen(
     hasActivePlaylist: Boolean,
     liveItems: List<JoeChannelItem>,
     allItems: List<JoeChannelItem>,
+    selectedCategoryIndex: Int,
+    selectedChannelIndex: Int,
+    showFavoritesOnly: Boolean,
+    onCategoryIndexChange: (Int) -> Unit,
+    onChannelIndexChange: (Int) -> Unit,
+    onShowFavoritesOnlyChange: (Boolean) -> Unit,
     onPlayChannel: (JoeChannelItem) -> Unit,
     onOpenQrScreen: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -2761,7 +2778,7 @@ private fun TvSatelliteChannelBrowserScreen(
 
     val categories = remember(sourceChannels) {
         if (sourceChannels.isEmpty()) {
-            listOf("ULUSAL", "HABER", "SPOR", "BELGESEL", "ÇOCUK", "MÜZİK", "YEREL")
+            listOf("TÜMÜ", "ULUSAL", "HABER", "SPOR", "BELGESEL", "ÇOCUK", "MÜZİK", "YEREL")
         } else {
             val distinct = sourceChannels
                 .map { it.group.trim().ifBlank { "ULUSAL" } }
@@ -2770,19 +2787,15 @@ private fun TvSatelliteChannelBrowserScreen(
         }
     }
 
-    var selectedCategoryIndex by remember(categories.size) {
-        mutableIntStateOf(if (categories.size > 1) 1 else 0)
-    }
+    val safeCategoryIndex = selectedCategoryIndex.coerceIn(0, (categories.size - 1).coerceAtLeast(0))
     var activeColumn by remember { mutableIntStateOf(1) }
-    var selectedChannelIndex by remember { mutableIntStateOf(0) }
     var favoriteIds by remember { mutableStateOf(setOf<String>()) }
-    var showFavoritesOnly by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showSearchBox by remember { mutableStateOf(false) }
     var activeAudioLangIndex by remember { mutableIntStateOf(0) }
     val audioLangs = listOf("TR", "ORJ", "EN")
 
-    val currentCategoryName = categories.getOrElse(selectedCategoryIndex) { "ULUSAL" }
+    val currentCategoryName = categories.getOrElse(safeCategoryIndex) { "TÜMÜ" }
 
     val filteredChannels = remember(
         sourceChannels,
@@ -2810,15 +2823,21 @@ private fun TvSatelliteChannelBrowserScreen(
         }
     }
 
-    LaunchedEffect(selectedCategoryIndex, showFavoritesOnly, searchQuery, filteredChannels.size) {
+    val safeChannelIndex = if (filteredChannels.isEmpty()) {
+        0
+    } else {
+        selectedChannelIndex.coerceIn(0, filteredChannels.lastIndex)
+    }
+
+    LaunchedEffect(safeCategoryIndex, showFavoritesOnly, searchQuery, filteredChannels.size) {
         if (filteredChannels.isEmpty()) {
-            selectedChannelIndex = 0
-        } else if (selectedChannelIndex >= filteredChannels.size) {
-            selectedChannelIndex = 0
+            if (selectedChannelIndex != 0) onChannelIndexChange(0)
+        } else if (selectedChannelIndex > filteredChannels.lastIndex) {
+            onChannelIndexChange(filteredChannels.lastIndex)
         }
     }
 
-    val previewChannel = filteredChannels.getOrNull(selectedChannelIndex) ?: sourceChannels.firstOrNull()
+    val previewChannel = filteredChannels.getOrNull(safeChannelIndex) ?: sourceChannels.firstOrNull()
     val categoryListState = rememberLazyListState()
     val channelListState = rememberLazyListState()
     val rootFocus = remember { FocusRequester() }
@@ -2861,15 +2880,15 @@ private fun TvSatelliteChannelBrowserScreen(
         runCatching { rootFocus.requestFocus() }
     }
 
-    LaunchedEffect(selectedCategoryIndex) {
+    LaunchedEffect(safeCategoryIndex) {
         if (categories.isNotEmpty()) {
-            categoryListState.animateScrollToItem(selectedCategoryIndex.coerceIn(0, categories.lastIndex))
+            categoryListState.animateScrollToItem(safeCategoryIndex)
         }
     }
 
-    LaunchedEffect(selectedChannelIndex) {
+    LaunchedEffect(safeChannelIndex, filteredChannels.size) {
         if (filteredChannels.isNotEmpty()) {
-            channelListState.animateScrollToItem(selectedChannelIndex.coerceIn(0, filteredChannels.lastIndex))
+            channelListState.animateScrollToItem(safeChannelIndex)
         }
     }
 
@@ -2951,13 +2970,14 @@ private fun TvSatelliteChannelBrowserScreen(
                         Key.DirectionUp -> {
                             if (activeColumn == 0) {
                                 if (categories.isNotEmpty()) {
-                                    selectedCategoryIndex =
-                                        (selectedCategoryIndex - 1 + categories.size) % categories.size
+                                    val nextCat = (safeCategoryIndex - 1 + categories.size) % categories.size
+                                    onCategoryIndexChange(nextCat)
+                                    onChannelIndexChange(0)
                                 }
                             } else {
                                 if (filteredChannels.isNotEmpty()) {
-                                    selectedChannelIndex =
-                                        (selectedChannelIndex - 1 + filteredChannels.size) % filteredChannels.size
+                                    val nextCh = (safeChannelIndex - 1 + filteredChannels.size) % filteredChannels.size
+                                    onChannelIndexChange(nextCh)
                                 }
                             }
                             true
@@ -2965,12 +2985,14 @@ private fun TvSatelliteChannelBrowserScreen(
                         Key.DirectionDown -> {
                             if (activeColumn == 0) {
                                 if (categories.isNotEmpty()) {
-                                    selectedCategoryIndex = (selectedCategoryIndex + 1) % categories.size
+                                    val nextCat = (safeCategoryIndex + 1) % categories.size
+                                    onCategoryIndexChange(nextCat)
+                                    onChannelIndexChange(0)
                                 }
                             } else {
                                 if (filteredChannels.isNotEmpty()) {
-                                    selectedChannelIndex =
-                                        (selectedChannelIndex + 1) % filteredChannels.size
+                                    val nextCh = (safeChannelIndex + 1) % filteredChannels.size
+                                    onChannelIndexChange(nextCh)
                                 }
                             }
                             true
@@ -2979,7 +3001,7 @@ private fun TvSatelliteChannelBrowserScreen(
                             if (activeColumn == 0) {
                                 activeColumn = 1
                             } else {
-                                filteredChannels.getOrNull(selectedChannelIndex)?.let(onPlayChannel)
+                                filteredChannels.getOrNull(safeChannelIndex)?.let(onPlayChannel)
                             }
                             true
                         }
@@ -3117,7 +3139,7 @@ private fun TvSatelliteChannelBrowserScreen(
                         .fillMaxHeight()
                 ) {
                     Text(
-                        text = "Kategori:[${(selectedCategoryIndex + 1).coerceAtLeast(1)}/${categories.size.coerceAtLeast(1)}]",
+                        text = "Kategori:[${(safeCategoryIndex + 1).coerceAtLeast(1)}/${categories.size.coerceAtLeast(1)}]",
                         color = if (activeColumn == 0) Color(0xFF38BDF8) else Color.White,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
@@ -3129,7 +3151,7 @@ private fun TvSatelliteChannelBrowserScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         itemsIndexed(categories) { idx, catLabel ->
-                            val isSelected = idx == selectedCategoryIndex
+                            val isSelected = idx == safeCategoryIndex
                             val isHighlighted = isSelected && activeColumn == 0
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 Box(
@@ -3143,9 +3165,9 @@ private fun TvSatelliteChannelBrowserScreen(
                                             }
                                         )
                                         .clickable {
-                                            selectedCategoryIndex = idx
+                                            onCategoryIndexChange(idx)
+                                            onChannelIndexChange(0)
                                             activeColumn = 1
-                                            selectedChannelIndex = 0
                                         }
                                         .padding(horizontal = 10.dp, vertical = 9.dp)
                                 ) {
@@ -3180,7 +3202,7 @@ private fun TvSatelliteChannelBrowserScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "[${if (filteredChannels.isEmpty()) 0 else selectedChannelIndex + 1}/${filteredChannels.size}]",
+                            text = "[${if (filteredChannels.isEmpty()) 0 else safeChannelIndex + 1}/${filteredChannels.size}]",
                             color = if (activeColumn == 1) Color(0xFF38BDF8) else Color.White,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
@@ -3192,7 +3214,7 @@ private fun TvSatelliteChannelBrowserScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         itemsIndexed(filteredChannels, key = { _, item -> item.id }) { idx, ch ->
-                            val isSelected = idx == selectedChannelIndex
+                            val isSelected = idx == safeChannelIndex
                             val channelNo = String.format(Locale.ROOT, "%04d", idx + 1)
 
                             Column(modifier = Modifier.fillMaxWidth()) {
@@ -3203,7 +3225,7 @@ private fun TvSatelliteChannelBrowserScreen(
                                             if (isSelected) Color(0xFF00A8E8) else Color.Transparent
                                         )
                                         .clickable {
-                                            selectedChannelIndex = idx
+                                            onChannelIndexChange(idx)
                                             activeColumn = 1
                                             onPlayChannel(ch)
                                         }
@@ -3269,10 +3291,10 @@ private fun TvSatelliteChannelBrowserScreen(
             TvSatelliteBottomBar(
                 showFavoritesOnly = showFavoritesOnly,
                 activeAudioLang = audioLangs[activeAudioLangIndex],
-                onToggleFavList = { showFavoritesOnly = !showFavoritesOnly },
+                onToggleFavList = { onShowFavoritesOnlyChange(!showFavoritesOnly) },
                 onMenuClick = onOpenMenuRail,
                 onToggleFavoriteItem = {
-                    val target = filteredChannels.getOrNull(selectedChannelIndex)
+                    val target = filteredChannels.getOrNull(safeChannelIndex)
                     if (target != null) {
                         favoriteIds = if (favoriteIds.contains(target.id)) {
                             favoriteIds - target.id
@@ -6566,14 +6588,7 @@ private fun PlayerSatelliteChannelOverlay(
         listOf("TÜMÜ") + distinct
     }
 
-    val initialCatIdx = remember(categories, currentChannel.group) {
-        val idx = categories.indexOfFirst {
-            it.equals(currentChannel.group.trim(), ignoreCase = true)
-        }
-        if (idx >= 0) idx else 0
-    }
-
-    var selectedCategoryIndex by remember { mutableIntStateOf(initialCatIdx) }
+    var selectedCategoryIndex by remember { mutableIntStateOf(0) }
     var activeColumn by remember { mutableIntStateOf(1) }
     var favoriteIds by remember { mutableStateOf(setOf<String>()) }
     var showFavoritesOnly by remember { mutableStateOf(false) }
@@ -6610,12 +6625,9 @@ private fun PlayerSatelliteChannelOverlay(
         }
     }
 
-    val initialChIdx = remember(filteredChannels, currentChannel.id) {
-        filteredChannels.indexOfFirst { it.id == currentChannel.id }.coerceAtLeast(0)
-    }
-
     var selectedChannelIndex by remember(currentCategoryName, showFavoritesOnly, searchQuery) {
-        mutableIntStateOf(if (currentCategoryName == categories.getOrNull(initialCatIdx)) initialChIdx else 0)
+        val foundIdx = filteredChannels.indexOfFirst { it.id == currentChannel.id }
+        mutableIntStateOf(if (foundIdx >= 0) foundIdx else 0)
     }
 
     val categoryListState = rememberLazyListState()
@@ -6981,71 +6993,66 @@ private fun parseQuickImportInput(raw: String, currentType: PlaylistType): Parse
     val text = raw.trim()
     if (text.isEmpty()) return null
 
-    val urlWithCredsMatch = Regex(
-        """(https?://[^\s?&]+)[^\s]*[?&]username=([^&\s]+)&password=([^&\s]+)""",
-        RegexOption.IGNORE_CASE
-    ).find(text)
-    if (urlWithCredsMatch != null) {
-        val base = urlWithCredsMatch.groupValues[1].trimEnd('/')
-        val user = URLDecoder.decode(urlWithCredsMatch.groupValues[2], "UTF-8")
-        val pass = URLDecoder.decode(urlWithCredsMatch.groupValues[3], "UTF-8")
-        val hostName = runCatching { URL(base).host.removePrefix("www.") }.getOrDefault(base)
+    if (text.startsWith("file://", ignoreCase = true) || text.startsWith("/")) {
+        val cleanName = text.substringAfterLast('/').substringBefore('?').ifBlank { "Yerel M3U8 Liste" }
         return ParsedQuickImport(
-            type = PlaylistType.XTREAM,
-            serverUrl = base,
-            username = user,
-            password = pass,
-            suggestedName = hostName
+            type = PlaylistType.M3U,
+            serverUrl = text,
+            suggestedName = cleanName
         )
     }
 
-    val serverMatch = Regex("""(?:server|host|url)\s*[:=]\s*(https?://[^\s,;]+)""", RegexOption.IGNORE_CASE).find(text)
-    val userMatch = Regex("""(?:user|username|kullanici|kullanıcı)\s*[:=]\s*([^\s,;\n]+)""", RegexOption.IGNORE_CASE).find(text)
-    val passMatch = Regex("""(?:pass|password|sifre|şifre)\s*[:=]\s*([^\s,;\n]+)""", RegexOption.IGNORE_CASE).find(text)
-    if (serverMatch != null && userMatch != null && passMatch != null) {
-        val base = serverMatch.groupValues[1].trim().trimEnd('/')
-        val hostName = runCatching { URL(base).host.removePrefix("www.") }.getOrDefault(base)
-        return ParsedQuickImport(
-            type = PlaylistType.XTREAM,
-            serverUrl = base,
-            username = userMatch.groupValues[1].trim(),
-            password = passMatch.groupValues[1].trim(),
-            suggestedName = hostName
-        )
+    val normalized = if (text.startsWith("http://", ignoreCase = true) || text.startsWith("https://", ignoreCase = true)) {
+        text
+    } else {
+        "http://$text"
     }
 
-    val linkMatch = Regex("""https?://[^\s"'<>]+""", RegexOption.IGNORE_CASE).find(text)
-    if (linkMatch != null) {
-        val url = linkMatch.value.trim()
-        val hostName = runCatching { URL(url).host.removePrefix("www.") }.getOrDefault(url)
-        val detectedType = if (url.contains("github.com", ignoreCase = true) || url.contains("raw.githubusercontent.com", ignoreCase = true)) {
-            PlaylistType.GITHUB
-        } else {
-            PlaylistType.M3U
+    runCatching {
+        val uri = URL(normalized)
+        val query = uri.query.orEmpty()
+        val params = mutableMapOf<String, String>()
+        if (query.isNotEmpty()) {
+            query.split("&").forEach { pair ->
+                val idx = pair.indexOf('=')
+                if (idx > 0) {
+                    val k = URLDecoder.decode(pair.substring(0, idx), "UTF-8")
+                    val v = URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
+                    params[k] = v
+                }
+            }
         }
-        return ParsedQuickImport(
-            type = detectedType,
-            serverUrl = url,
-            suggestedName = hostName
-        )
-    }
+        val u = params["username"].orEmpty()
+        val p = params["password"].orEmpty()
+        val portPart = if (uri.port in 1..65535) ":${uri.port}" else ""
+        val baseHost = "${uri.protocol}://${uri.host}$portPart"
 
-    if (currentType == PlaylistType.XTREAM) {
-        val tokens = text.split(Regex("""[\s|;]+""")).filter { it.isNotBlank() }
-        if (tokens.size >= 3) {
-            val base = tokens[0].trim().trimEnd('/')
-            val hostName = runCatching { URL(base).host.removePrefix("www.") }.getOrDefault(base)
+        if (u.isNotBlank() && p.isNotBlank()) {
             return ParsedQuickImport(
                 type = PlaylistType.XTREAM,
-                serverUrl = base,
-                username = tokens[1].trim(),
-                password = tokens[2].trim(),
-                suggestedName = hostName
+                serverUrl = baseHost,
+                username = u,
+                password = p,
+                suggestedName = "${uri.host} Xtream"
+            )
+        }
+
+        val lower = normalized.lowercase(Locale.ROOT)
+        if (lower.contains("raw.githubusercontent.com") || lower.contains("github.com")) {
+            return ParsedQuickImport(
+                type = PlaylistType.GITHUB,
+                serverUrl = normalized,
+                suggestedName = "GitHub Liste"
             )
         }
     }
 
-    return null
+    val cleanName = text.substringAfterLast('/').substringBefore('?').take(28).ifBlank { currentType.label }
+    return ParsedQuickImport(
+        type = currentType,
+        serverUrl = normalized,
+        suggestedName = cleanName
+    )
 }
 
 @Composable
@@ -7057,59 +7064,67 @@ private fun AddPlaylistDialog(
     val context = LocalContext.current
     var name by remember { mutableStateOf("") }
     var selectedType by remember { mutableStateOf(PlaylistType.XTREAM) }
+    var quickInput by remember { mutableStateOf("") }
     var serverUrl by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var quickPasteText by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
 
-    val m3uFilePickerLauncher = rememberLauncherForActivityResult(
+    val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             runCatching {
-                val input = context.contentResolver.openInputStream(uri) ?: return@runCatching
-                val fileName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                    val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                    if (nameIdx >= 0 && cursor.moveToFirst()) cursor.getString(nameIdx) else null
-                } ?: "m3u_liste.m3u8"
-                val destFile = File(context.cacheDir, "picked_${System.currentTimeMillis()}_$fileName")
-                input.use { ins ->
-                    destFile.outputStream().use { outs ->
-                        ins.copyTo(outs)
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            val copiedFile = runCatching {
+                val inputStream = context.contentResolver.openInputStream(uri) ?: return@runCatching null
+                val outFile = File(context.cacheDir, "imported_${System.currentTimeMillis()}.m3u8")
+                inputStream.use { input ->
+                    outFile.outputStream().use { output ->
+                        input.copyTo(output)
                     }
                 }
+                outFile
+            }.getOrNull()
+
+            if (copiedFile != null && copiedFile.exists()) {
                 selectedType = PlaylistType.M3U
-                serverUrl = destFile.absolutePath
+                serverUrl = copiedFile.absolutePath
+                quickInput = copiedFile.absolutePath
                 if (name.isBlank()) {
-                    name = fileName.substringBeforeLast('.').ifBlank { "Yerel M3U8 Liste" }
+                    name = copiedFile.nameWithoutExtension
                 }
                 errorText = null
-            }.onFailure {
-                errorText = "Dosya okunamadı: ${it.message ?: "Bilinmeyen hata"}"
+            } else {
+                errorText = "Dosya okunamadı. Lütfen farklı bir .m3u veya .m3u8 dosyası seçin."
             }
         }
     }
 
-    fun pasteFromClipboardIntoQuickBox() {
+    fun pasteFromClipboard() {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
-        if (clip.isEmpty()) {
+        val pasted = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
+        if (pasted.isEmpty()) {
             errorText = "Panoda yapıştırılacak metin bulunamadı."
             return
         }
-        quickPasteText = clip
-        val parsed = parseQuickImportInput(clip, selectedType)
+        quickInput = pasted
+        val parsed = parseQuickImportInput(pasted, selectedType)
         if (parsed != null) {
             selectedType = parsed.type
             serverUrl = parsed.serverUrl
             if (parsed.username.isNotBlank()) username = parsed.username
             if (parsed.password.isNotBlank()) password = parsed.password
-            if (name.isBlank() && parsed.suggestedName.isNotBlank()) name = parsed.suggestedName
+            if (name.isBlank() && parsed.suggestedName.isNotBlank()) {
+                name = parsed.suggestedName
+            }
             errorText = null
         } else {
-            serverUrl = clip
-            errorText = null
+            serverUrl = pasted
         }
     }
 
@@ -7118,29 +7133,7 @@ private fun AddPlaylistDialog(
         containerColor = pal.card,
         titleContentColor = pal.textPrimary,
         textContentColor = pal.textSecondary,
-        title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Yeni Liste Ekle", fontWeight = FontWeight.Bold)
-                OutlinedButton(
-                    onClick = { pasteFromClipboardIntoQuickBox() },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ContentPaste,
-                        contentDescription = null,
-                        tint = pal.accentBright,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Yapıştır", color = pal.textPrimary, fontSize = 11.sp, maxLines = 1)
-                }
-            }
-        },
+        title = { Text("Yeni Liste Ekle", fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier
@@ -7148,61 +7141,105 @@ private fun AddPlaylistDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(
-                    value = quickPasteText,
-                    onValueChange = { typed ->
-                        quickPasteText = typed
-                        val parsed = parseQuickImportInput(typed, selectedType)
-                        if (parsed != null) {
-                            selectedType = parsed.type
-                            serverUrl = parsed.serverUrl
-                            if (parsed.username.isNotBlank()) username = parsed.username
-                            if (parsed.password.isNotBlank()) password = parsed.password
-                            if (name.isBlank() && parsed.suggestedName.isNotBlank()) name = parsed.suggestedName
-                        }
-                    },
-                    label = { Text("Hızlı Yapıştır (Xtream veya M3U8)", color = pal.accentBright, fontSize = 11.sp) },
-                    placeholder = { Text("URL, M3U8 veya kullanıcı/şifre yapıştır...", color = pal.textSecondary, fontSize = 11.sp) },
-                    singleLine = true,
-                    textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     PlaylistType.entries.forEach { type ->
-                        val active = selectedType == type
+                        val active = type == selectedType
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(if (active) pal.accentPrimary else pal.surface)
                                 .border(
-                                    1.dp,
-                                    if (active) pal.accentBright else pal.borderMuted,
-                                    RoundedCornerShape(8.dp)
+                                    width = 1.dp,
+                                    color = if (active) pal.accentBright else pal.borderMuted,
+                                    shape = RoundedCornerShape(8.dp)
                                 )
                                 .clickable { selectedType = type }
-                                .padding(vertical = 7.dp),
+                                .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = type.label,
-                                color = if (active) Color.White else pal.textSecondary,
+                                text = when (type) {
+                                    PlaylistType.XTREAM -> "Xtream"
+                                    PlaylistType.M3U -> "M3U / Dosya"
+                                    PlaylistType.GITHUB -> "GitHub"
+                                },
+                                color = if (active) pal.textPrimary else pal.textSecondary,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1
                             )
                         }
                     }
                 }
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { pasteFromClipboard() },
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentPaste,
+                            contentDescription = null,
+                            tint = pal.accentBright,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Panodan Yapıştır", color = pal.textPrimary, fontSize = 11.sp, maxLines = 1)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            filePickerLauncher.launch(arrayOf("*/*"))
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileOpen,
+                            contentDescription = null,
+                            tint = pal.accentBright,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("M3U Dosya Seç", color = pal.textPrimary, fontSize = 11.sp, maxLines = 1)
+                    }
+                }
+
+                OutlinedTextField(
+                    value = quickInput,
+                    onValueChange = { text ->
+                        quickInput = text
+                        val parsed = parseQuickImportInput(text, selectedType)
+                        if (parsed != null) {
+                            selectedType = parsed.type
+                            serverUrl = parsed.serverUrl
+                            if (parsed.username.isNotBlank()) username = parsed.username
+                            if (parsed.password.isNotBlank()) password = parsed.password
+                            if (name.isBlank() && parsed.suggestedName.isNotBlank()) {
+                                name = parsed.suggestedName
+                            }
+                        }
+                    },
+                    label = { Text("Hızlı Yapıştır (Xtream URL / M3U8 Link)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Liste Adı", color = pal.textSecondary, fontSize = 12.sp) },
-                    placeholder = { Text("Örn: Ev TV", color = pal.textSecondary, fontSize = 12.sp) },
+                    label = { Text("Liste Adı") },
                     singleLine = true,
-                    textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 13.sp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -7211,59 +7248,30 @@ private fun AddPlaylistDialog(
                     onValueChange = { serverUrl = it },
                     label = {
                         Text(
-                            if (selectedType == PlaylistType.XTREAM) "Sunucu URL" else "M3U / M3U8 / GitHub URL veya Dosya",
-                            color = pal.textSecondary,
-                            fontSize = 12.sp
-                        )
-                    },
-                    placeholder = {
-                        Text(
-                            if (selectedType == PlaylistType.XTREAM) "http://sunucu:8080" else "https://.../liste.m3u8",
-                            color = pal.textSecondary,
-                            fontSize = 12.sp
+                            when (selectedType) {
+                                PlaylistType.XTREAM -> "Sunucu Adresi (http://...:8080)"
+                                PlaylistType.M3U -> "M3U / M3U8 Bağlantısı veya Dosya Yolu"
+                                PlaylistType.GITHUB -> "GitHub Raw .m3u / .m3u8 URL"
+                            }
                         )
                     },
                     singleLine = true,
-                    textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 13.sp),
                     modifier = Modifier.fillMaxWidth()
                 )
-
-                if (selectedType != PlaylistType.XTREAM) {
-                    OutlinedButton(
-                        onClick = {
-                            m3uFilePickerLauncher.launch(
-                                arrayOf("*/*")
-                            )
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FileOpen,
-                            contentDescription = null,
-                            tint = pal.accentBright,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Cihazdan .m3u / .m3u8 Dosyası Seç", color = pal.textPrimary, fontSize = 12.sp, maxLines = 1)
-                    }
-                }
 
                 if (selectedType == PlaylistType.XTREAM) {
                     OutlinedTextField(
                         value = username,
                         onValueChange = { username = it },
-                        label = { Text("Kullanıcı Adı", color = pal.textSecondary, fontSize = 12.sp) },
+                        label = { Text("Kullanıcı Adı") },
                         singleLine = true,
-                        textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 13.sp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text("Şifre", color = pal.textSecondary, fontSize = 12.sp) },
+                        label = { Text("Şifre") },
                         singleLine = true,
-                        textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 13.sp),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -7276,30 +7284,29 @@ private fun AddPlaylistDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val trimmedUrl = serverUrl.trim()
-                    if (trimmedUrl.isEmpty()) {
-                        errorText = "Lütfen bağlantı veya dosya seçin."
+                    val effectiveUrl = serverUrl.trim().ifBlank {
+                        parseQuickImportInput(quickInput, selectedType)?.serverUrl.orEmpty()
+                    }
+                    if (effectiveUrl.isBlank()) {
+                        errorText = "Lütfen sunucu bağlantısı girin veya bir M3U8 dosyası seçin."
                         return@Button
                     }
                     if (selectedType == PlaylistType.XTREAM && (username.isBlank() || password.isBlank())) {
-                        errorText = "Xtream için kullanıcı adı ve şifre gerekli."
+                        errorText = "Xtream için kullanıcı adı ve şifre gereklidir."
                         return@Button
                     }
                     val finalName = name.trim().ifBlank {
-                        when (selectedType) {
-                            PlaylistType.XTREAM -> "Xtream Liste"
-                            PlaylistType.M3U -> "M3U8 Liste"
-                            PlaylistType.GITHUB -> "GitHub Liste"
-                        }
+                        parseQuickImportInput(quickInput, selectedType)?.suggestedName.orEmpty()
+                            .ifBlank { selectedType.label }
                     }
-                    onSave(finalName, selectedType, trimmedUrl, username, password)
+                    onSave(finalName, selectedType, effectiveUrl, username, password)
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = pal.accentPrimary,
                     contentColor = pal.textPrimary
                 )
             ) {
-                Text("Kaydet", fontWeight = FontWeight.Bold)
+                Text("Kaydet ve Yükle", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
