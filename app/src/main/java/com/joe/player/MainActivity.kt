@@ -3170,17 +3170,6 @@ private fun TvPosterShelfDashboard(
                         onActivateItem = onActivateItem
                     )
                 }
-                if (seriesItems.isNotEmpty()) {
-                    item(key = "series_shelf_under_movies") {
-                        PosterShelfRow(
-                            title = "Yeni Eklenen Diziler",
-                            items = seriesItems.take(40),
-                            isCompact = compactList,
-                            fallbackIcon = Icons.Rounded.Tv,
-                            onActivateItem = onActivateItem
-                        )
-                    }
-                }
             }
 
             JoeTab.SERIES -> {
