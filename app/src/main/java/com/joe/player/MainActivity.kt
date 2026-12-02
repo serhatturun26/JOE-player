@@ -55,6 +55,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -77,6 +80,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -195,6 +199,7 @@ import java.net.URL
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -250,6 +255,7 @@ object JoeUiPrefs {
     private const val KEY_RESIZE = "default_resize_mode"
     private const val KEY_MINI_PREVIEW = "live_mini_preview"
     private const val KEY_SHOW_MOVIES = "show_movies_on_screen"
+    private const val KEY_POSTER_COLUMNS = "poster_grid_columns"
 
     fun loadTheme(context: Context): JoeAccentTheme {
         val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -311,6 +317,20 @@ object JoeUiPrefs {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_SHOW_MOVIES, value)
+            .apply()
+    }
+
+    fun loadPosterGridColumns(context: Context): Int {
+        val saved = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_POSTER_COLUMNS, 4)
+        return if (saved == 6) 6 else 4
+    }
+
+    fun savePosterGridColumns(context: Context, columns: Int) {
+        val normalized = if (columns == 6) 6 else 4
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_POSTER_COLUMNS, normalized)
             .apply()
     }
 }
@@ -451,13 +471,30 @@ object JoeOfflineQrGenerator {
 private object JoePosterMemoryCache {
     private val cache = ConcurrentHashMap<String, Bitmap>()
 
+    fun normalizeUrl(raw: String): String {
+        val cleaned = raw.trim().replace("\\/", "/")
+        if (cleaned.isEmpty() || cleaned.equals("null", ignoreCase = true)) return ""
+        return when {
+            cleaned.startsWith("http://", ignoreCase = true) || cleaned.startsWith("https://", ignoreCase = true) -> cleaned
+            cleaned.startsWith("//") -> "http:$cleaned"
+            else -> cleaned
+        }
+    }
+
     fun get(url: String): Bitmap? = cache[url]
 
     fun put(url: String, bitmap: Bitmap) {
-        if (cache.size > 180) {
+        if (cache.size > 240) {
             cache.clear()
         }
         cache[url] = bitmap
+    }
+
+    fun diskFile(context: Context, url: String): File {
+        val digest = MessageDigest.getInstance("MD5").digest(url.toByteArray(StandardCharsets.UTF_8))
+        val hex = digest.joinToString("") { "%02x".format(it) }
+        val dir = File(context.cacheDir, "joe_posters").apply { mkdirs() }
+        return File(dir, "$hex.img")
     }
 }
 
@@ -468,7 +505,8 @@ private fun JoeNetworkPoster(
     fallbackIcon: ImageVector = Icons.Rounded.Movie
 ) {
     val pal = LocalJoePalette.current
-    val trimmed = url.trim()
+    val context = LocalContext.current
+    val trimmed = remember(url) { JoePosterMemoryCache.normalizeUrl(url) }
     var bitmap by remember(trimmed) {
         mutableStateOf(if (trimmed.isNotEmpty()) JoePosterMemoryCache.get(trimmed) else null)
     }
@@ -476,6 +514,14 @@ private fun JoeNetworkPoster(
     LaunchedEffect(trimmed) {
         if (trimmed.isEmpty() || bitmap != null) return@LaunchedEffect
         val loaded = withContext(Dispatchers.IO) {
+            val cacheFile = JoePosterMemoryCache.diskFile(context, trimmed)
+            if (cacheFile.exists() && cacheFile.length() > 0L) {
+                val diskBmp = runCatching {
+                    BitmapFactory.decodeFile(cacheFile.absolutePath)
+                }.getOrNull()
+                if (diskBmp != null) return@withContext diskBmp
+            }
+
             val candidates = if (trimmed.startsWith("http://", ignoreCase = true)) {
                 listOf(trimmed, "https://" + trimmed.removePrefix("http://"))
             } else {
@@ -484,18 +530,20 @@ private fun JoeNetworkPoster(
             for (candidate in candidates) {
                 val bmp = runCatching {
                     val conn = (URL(candidate).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 7000
-                        readTimeout = 9000
+                        connectTimeout = 8000
+                        readTimeout = 10000
                         instanceFollowRedirects = true
                         setRequestProperty(
                             "User-Agent",
-                            "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
                         )
-                        setRequestProperty("Accept", "image/webp,image/apng,image/*,*/*;q=0.8")
+                        setRequestProperty("Referer", candidate)
+                        setRequestProperty("Accept", "image/webp,image/apng,image/jpeg,image/*,*/*;q=0.8")
                     }
                     if (conn.responseCode !in 200..299) return@runCatching null
                     val rawBytes = conn.inputStream.use { it.readBytes() }
                     if (rawBytes.isEmpty()) return@runCatching null
+                    runCatching { cacheFile.writeBytes(rawBytes) }
                     BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
                 }.getOrNull()
                 if (bmp != null) return@withContext bmp
@@ -1247,8 +1295,10 @@ object JoePlaylistStorage {
     suspend fun saveCachedItems(context: Context, playlistId: String, items: List<JoeChannelItem>) =
         withContext(Dispatchers.Default) {
             try {
-                val array = JSONArray()
-                items.forEach { item ->
+                val sb = StringBuilder(items.size * 180)
+                sb.append('[')
+                items.forEachIndexed { idx, item ->
+                    if (idx > 0) sb.append(',')
                     val obj = JSONObject().apply {
                         put("id", item.id)
                         put("title", item.title)
@@ -1267,9 +1317,10 @@ object JoePlaylistStorage {
                         put("cast", item.cast)
                         put("seriesInfoUrl", item.seriesInfoUrl)
                     }
-                    array.put(obj)
+                    sb.append(obj.toString())
                 }
-                val jsonStr = array.toString()
+                sb.append(']')
+                val jsonStr = sb.toString()
                 withContext(Dispatchers.IO) {
                     context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                         .edit()
@@ -1302,7 +1353,7 @@ object JoePlaylistStorage {
                                 streamUrl = obj.optString("streamUrl", ""),
                                 category = category,
                                 isLive = obj.optBoolean("isLive", true),
-                                posterUrl = obj.optString("posterUrl", ""),
+                                posterUrl = JoePosterMemoryCache.normalizeUrl(obj.optString("posterUrl", "")),
                                 plot = obj.optString("plot", ""),
                                 year = obj.optString("year", ""),
                                 rating = obj.optString("rating", ""),
@@ -1421,7 +1472,7 @@ object JoePlaylistFetcher {
         for (k in keys) {
             val raw = obj.opt(k)
             if (raw != null && raw != JSONObject.NULL) {
-                val str = raw.toString().trim()
+                val str = raw.toString().trim().replace("\\/", "/")
                 if (str.isNotEmpty() && !str.equals("null", ignoreCase = true)) {
                     return str
                 }
@@ -1477,7 +1528,7 @@ object JoePlaylistFetcher {
                 currentGroup = groupMatch?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "ULUSAL"
 
                 val logoMatch = Regex("""tvg-logo="([^"]*)"""", RegexOption.IGNORE_CASE).find(line)
-                currentLogo = logoMatch?.groupValues?.getOrNull(1)?.trim().orEmpty()
+                currentLogo = JoePosterMemoryCache.normalizeUrl(logoMatch?.groupValues?.getOrNull(1).orEmpty())
 
                 val plotMatch = Regex("""tvg-plot="([^"]*)"""", RegexOption.IGNORE_CASE).find(line)
                 currentPlot = plotMatch?.groupValues?.getOrNull(1)?.trim().orEmpty()
@@ -1546,7 +1597,9 @@ object JoePlaylistFetcher {
                 val categoryName = obj.optString("category_name", "")
                     .ifBlank { liveCategories[catId].orEmpty() }
                     .ifBlank { "ULUSAL" }
-                val icon = extractField(obj, "stream_icon", "cover", "icon")
+                val icon = JoePosterMemoryCache.normalizeUrl(
+                    extractField(obj, "stream_icon", "cover", "icon", "movie_image")
+                )
                 val lowerCat = categoryName.lowercase(Locale.ROOT)
                 val lowerName = name.lowercase(Locale.ROOT)
                 val isRadio = lowerCat.contains("radyo") || lowerCat.contains("radio") ||
@@ -1580,7 +1633,9 @@ object JoePlaylistFetcher {
                 val categoryName = extractField(obj, "category_name")
                     .ifBlank { vodCategories[catId].orEmpty() }
                     .ifBlank { "Filmler" }
-                val poster = extractField(obj, "stream_icon", "cover", "movie_image", "cover_big")
+                val poster = JoePosterMemoryCache.normalizeUrl(
+                    extractField(obj, "stream_icon", "cover", "movie_image", "cover_big", "icon")
+                )
                 val plot = extractField(obj, "plot", "description", "overview")
                 val rawYear = extractField(obj, "releasedate", "releaseDate", "year")
                 val year = rawYear.take(4).ifBlank {
@@ -1626,7 +1681,9 @@ object JoePlaylistFetcher {
                 val categoryName = extractField(obj, "category_name")
                     .ifBlank { seriesCategories[catId].orEmpty() }
                     .ifBlank { "Diziler" }
-                val poster = extractField(obj, "cover", "stream_icon", "backdrop_path")
+                val poster = JoePosterMemoryCache.normalizeUrl(
+                    extractField(obj, "cover", "stream_icon", "backdrop_path", "movie_image")
+                )
                 val plot = extractField(obj, "plot", "description")
                 val year = extractField(obj, "releaseDate", "releasedate", "year").take(4)
                 val rating = extractField(obj, "rating", "rating_5based")
@@ -1697,8 +1754,9 @@ object JoePlaylistFetcher {
             val duration = extractField(infoObj, "duration", "runtime").ifBlank { item.duration }
             val director = extractField(infoObj, "director").ifBlank { item.director }
             val cast = extractField(infoObj, "cast", "actors").ifBlank { item.cast }
-            val poster = extractField(infoObj, "movie_image", "cover_big", "stream_icon")
-                .ifBlank { item.posterUrl }
+            val poster = JoePosterMemoryCache.normalizeUrl(
+                extractField(infoObj, "movie_image", "cover_big", "stream_icon", "cover")
+            ).ifBlank { item.posterUrl }
 
             item.copy(
                 plot = plot,
@@ -1742,7 +1800,9 @@ object JoePlaylistFetcher {
             val updatedDuration = infoObj?.let { extractField(it, "episode_run_time", "duration") }?.takeIf { it.isNotBlank() } ?: item.duration
             val updatedDirector = infoObj?.let { extractField(it, "director") }?.takeIf { it.isNotBlank() } ?: item.director
             val updatedCast = infoObj?.let { extractField(it, "cast", "actors") }?.takeIf { it.isNotBlank() } ?: item.cast
-            val updatedPoster = infoObj?.let { extractField(it, "cover", "stream_icon") }?.takeIf { it.isNotBlank() } ?: item.posterUrl
+            val updatedPoster = infoObj?.let {
+                JoePosterMemoryCache.normalizeUrl(extractField(it, "cover", "stream_icon", "movie_image"))
+            }?.takeIf { it.isNotBlank() } ?: item.posterUrl
 
             val enrichedItem = item.copy(
                 plot = updatedPlot,
@@ -1901,6 +1961,7 @@ fun JoeMainScreen() {
     var defaultResizeModeIndex by remember { mutableIntStateOf(JoeUiPrefs.loadDefaultResizeModeIndex(context)) }
     var liveMiniPreview by remember { mutableStateOf(JoeUiPrefs.loadLiveMiniPreview(context)) }
     var showMoviesOnScreen by remember { mutableStateOf(JoeUiPrefs.loadShowMoviesOnScreen(context)) }
+    var posterGridColumns by remember { mutableIntStateOf(JoeUiPrefs.loadPosterGridColumns(context)) }
     val palette = remember(accentTheme) { JoeColors.palette(accentTheme) }
 
     LaunchedEffect(Unit) {
@@ -2002,7 +2063,7 @@ fun JoeMainScreen() {
             JoePlaylistStorage.savePlaylists(context, updated)
             activePlaylistId = newPlaylist.id
             JoePlaylistStorage.setActivePlaylistId(context, newPlaylist.id)
-            refreshPlaylist(newPlaylist, switchToMoviesOnSuccess = switchToMovies)
+            refreshPlaylist(newPlaylist, switchToMoviesSuccess = switchToMovies)
         }
 
         val currentAddPlaylistRef = rememberUpdatedState { payload: RemotePlaylistPayload ->
@@ -2280,6 +2341,7 @@ fun JoeMainScreen() {
                             SettingsManagementSection(
                                 accentTheme = accentTheme,
                                 compactList = compactList,
+                                posterGridColumns = posterGridColumns,
                                 defaultResizeModeIndex = defaultResizeModeIndex,
                                 liveMiniPreview = liveMiniPreview,
                                 showMoviesOnScreen = showMoviesOnScreen,
@@ -2295,6 +2357,12 @@ fun JoeMainScreen() {
                                     val next = !compactList
                                     compactList = next
                                     JoeUiPrefs.saveCompactList(context, next)
+                                },
+                                onSelectPosterGridColumns = { cols ->
+                                    val normalized = if (cols == 6) 6 else 4
+                                    posterGridColumns = normalized
+                                    JoeUiPrefs.savePosterGridColumns(context, normalized)
+                                    statusMessage = "Filmler ve diziler ${normalized}'lü düzen olarak ayarlandı."
                                 },
                                 onSelectResizeModeIndex = { idx ->
                                     defaultResizeModeIndex = idx
@@ -2342,6 +2410,7 @@ fun JoeMainScreen() {
                                 selectedTab = selectedTab,
                                 hasActivePlaylist = activePlaylist != null,
                                 compactList = compactList,
+                                posterGridColumns = posterGridColumns,
                                 showMoviesOnScreen = showMoviesOnScreen,
                                 liveItems = liveItems,
                                 movieItems = movieItems,
@@ -3162,6 +3231,7 @@ private fun TvPosterShelfDashboard(
     selectedTab: JoeTab,
     hasActivePlaylist: Boolean,
     compactList: Boolean,
+    posterGridColumns: Int,
     showMoviesOnScreen: Boolean,
     liveItems: List<JoeChannelItem>,
     movieItems: List<JoeChannelItem>,
@@ -3173,8 +3243,9 @@ private fun TvPosterShelfDashboard(
 ) {
     val pal = LocalJoePalette.current
     val initialFocus = remember { FocusRequester() }
+    val gridCols = if (posterGridColumns == 6) 6 else 4
 
-    LaunchedEffect(selectedTab, hasActivePlaylist, showMoviesOnScreen) {
+    LaunchedEffect(selectedTab, hasActivePlaylist, showMoviesOnScreen, gridCols) {
         if (hasActivePlaylist) {
             delay(100L)
             runCatching { initialFocus.requestFocus() }
@@ -3231,80 +3302,78 @@ private fun TvPosterShelfDashboard(
         return
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(pal.background),
-        contentPadding = PaddingValues(
-            horizontal = 16.dp,
-            vertical = if (compactList) 10.dp else 14.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(if (compactList) 14.dp else 20.dp)
-    ) {
-        when (selectedTab) {
-            JoeTab.MOVIES -> {
-                if (!showMoviesOnScreen) {
-                    item(key = "movies_hidden_notice") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(pal.card)
-                                .border(1.dp, pal.borderMuted, RoundedCornerShape(12.dp))
-                                .padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+    when (selectedTab) {
+        JoeTab.MOVIES -> {
+            if (!showMoviesOnScreen) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(pal.card)
+                            .border(1.dp, pal.borderMuted, RoundedCornerShape(12.dp))
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Filmler Ekranda Gizli",
+                            color = pal.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Filmlerin ekranda görünmesi ayarlardan kapatılmış (${movieItems.size} film hazır).",
+                            color = pal.textSecondary,
+                            fontSize = 12.sp
+                        )
+                        Button(
+                            onClick = onOpenSettings,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = pal.accentPrimary,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text(
-                                text = "Filmler Ekranda Gizli",
-                                color = pal.textPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Filmlerin ekranda görünmesi ayarlardan kapatılmış (${movieItems.size} film hazır).",
-                                color = pal.textSecondary,
-                                fontSize = 12.sp
-                            )
-                            Button(
-                                onClick = onOpenSettings,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = pal.accentPrimary,
-                                    contentColor = Color.White
-                                ),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text("Ayarlardan Aç", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            }
+                            Text("Ayarlardan Aç", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
                     }
-                } else {
-                    item(key = "movies_shelf") {
-                        PosterShelfRow(
-                            title = "Filmler (${movieItems.size})",
-                            items = movieItems,
-                            isCompact = compactList,
-                            firstCardFocus = initialFocus,
-                            fallbackIcon = Icons.Rounded.Movie,
-                            onActivateItem = onActivateItem
-                        )
-                    }
                 }
+            } else {
+                PosterGridSection(
+                    title = "Filmler (${movieItems.size}) • ${gridCols}'lü Görünüm",
+                    items = movieItems,
+                    columns = gridCols,
+                    isCompact = compactList,
+                    firstCardFocus = initialFocus,
+                    fallbackIcon = Icons.Rounded.Movie,
+                    onActivateItem = onActivateItem
+                )
             }
+        }
 
-            JoeTab.SERIES -> {
-                item(key = "series_shelf") {
-                    PosterShelfRow(
-                        title = "Yeni Eklenen Diziler (${seriesItems.size})",
-                        items = seriesItems,
-                        isCompact = compactList,
-                        firstCardFocus = initialFocus,
-                        fallbackIcon = Icons.Rounded.Tv,
-                        onActivateItem = onActivateItem
-                    )
-                }
-            }
+        JoeTab.SERIES -> {
+            PosterGridSection(
+                title = "Diziler (${seriesItems.size}) • ${gridCols}'lü Görünüm",
+                items = seriesItems,
+                columns = gridCols,
+                isCompact = compactList,
+                firstCardFocus = initialFocus,
+                fallbackIcon = Icons.Rounded.Tv,
+                onActivateItem = onActivateItem
+            )
+        }
 
-            JoeTab.LIVE -> {
+        JoeTab.LIVE -> {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(pal.background),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+            ) {
                 item(key = "live_shelf") {
                     PosterShelfRow(
                         title = "Canlı TV Kanalları (${liveItems.size})",
@@ -3317,9 +3386,16 @@ private fun TvPosterShelfDashboard(
                     )
                 }
             }
+        }
 
-            JoeTab.RADIO -> {
-                val radioSource = if (radioItems.isNotEmpty()) radioItems else liveItems
+        JoeTab.RADIO -> {
+            val radioSource = if (radioItems.isNotEmpty()) radioItems else liveItems
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(pal.background),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+            ) {
                 item(key = "radio_shelf") {
                     PosterShelfRow(
                         title = if (radioItems.isNotEmpty()) "Radyo İstasyonları (${radioItems.size})" else "Ses & Canlı Yayınlar",
@@ -3331,8 +3407,127 @@ private fun TvPosterShelfDashboard(
                     )
                 }
             }
+        }
 
-            JoeTab.SETTINGS -> Unit
+        JoeTab.SETTINGS -> Unit
+    }
+}
+
+@Composable
+private fun PosterGridSection(
+    title: String,
+    items: List<JoeChannelItem>,
+    columns: Int,
+    isCompact: Boolean,
+    fallbackIcon: ImageVector,
+    firstCardFocus: FocusRequester? = null,
+    onActivateItem: (JoeChannelItem) -> Unit
+) {
+    val pal = LocalJoePalette.current
+    val spacing = if (isCompact) 8.dp else 12.dp
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(pal.background)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = title,
+            color = pal.textPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        if (items.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(pal.card),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Bu bölümde içerik bulunamadı.",
+                    color = pal.textSecondary,
+                    fontSize = 12.sp
+                )
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalArrangement = Arrangement.spacedBy(spacing)
+            ) {
+                itemsIndexed(items, key = { idx, item -> "${item.id}_$idx" }) { index, item ->
+                    var focused by remember { mutableStateOf(false) }
+                    val infoLine = remember(item) {
+                        listOfNotNull(
+                            item.year.takeIf { it.isNotBlank() },
+                            item.rating.takeIf { it.isNotBlank() && it != "0" && it != "0.0" }?.let { "★ $it" },
+                            item.genre.takeIf { it.isNotBlank() } ?: item.group.takeIf { it.isNotBlank() }
+                        ).joinToString(" • ")
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (index == 0 && firstCardFocus != null) {
+                                    Modifier.focusRequester(firstCardFocus)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .onFocusChanged { focused = it.isFocused }
+                            .focusable()
+                            .clickable { onActivateItem(item) },
+                        horizontalAlignment = Alignment.Start,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(0.72f)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(pal.card)
+                                .border(
+                                    width = if (focused) 2.5.dp else 1.dp,
+                                    color = if (focused) Color.White else pal.borderMuted.copy(alpha = 0.5f),
+                                    shape = RoundedCornerShape(6.dp)
+                                )
+                        ) {
+                            JoeNetworkPoster(
+                                url = item.posterUrl,
+                                fallbackIcon = fallbackIcon,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        Text(
+                            text = item.title,
+                            color = if (focused) Color.White else pal.textPrimary,
+                            fontSize = if (columns >= 6) 11.sp else 12.sp,
+                            fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        if (infoLine.isNotBlank()) {
+                            Text(
+                                text = infoLine,
+                                color = if (focused) pal.accentBright else pal.textSecondary,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -3467,6 +3662,7 @@ private fun PosterShelfRow(
 private fun SettingsManagementSection(
     accentTheme: JoeAccentTheme,
     compactList: Boolean,
+    posterGridColumns: Int,
     defaultResizeModeIndex: Int,
     liveMiniPreview: Boolean,
     showMoviesOnScreen: Boolean,
@@ -3475,6 +3671,7 @@ private fun SettingsManagementSection(
     isRefreshing: Boolean,
     onSelectTheme: (JoeAccentTheme) -> Unit,
     onToggleCompactList: () -> Unit,
+    onSelectPosterGridColumns: (Int) -> Unit,
     onSelectResizeModeIndex: (Int) -> Unit,
     onToggleLiveMiniPreview: () -> Unit,
     onToggleShowMoviesOnScreen: () -> Unit,
@@ -3704,6 +3901,54 @@ private fun SettingsManagementSection(
                                     maxLines = 1
                                 )
                             }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.GridView,
+                            contentDescription = null,
+                            tint = pal.accentBright,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Filmler ve Diziler Sıra Düzeni",
+                            color = pal.textPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    listOf(4, 6).forEach { colCount ->
+                        val selected = posterGridColumns == colCount
+                        Box(
+                            modifier = Modifier
+                                .width(84.dp)
+                                .tvFocusableCard(
+                                    onClick = { onSelectPosterGridColumns(colCount) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    selectedColor = if (selected) pal.accentPrimary.copy(alpha = 0.25f) else null
+                                )
+                                .padding(vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "${colCount}'lü",
+                                color = if (selected) pal.accentBright else pal.textPrimary,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 12.sp,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
@@ -6774,55 +7019,57 @@ private fun AddPlaylistDialog(
                     }
                 }
 
-                feedbackText?.let { fb ->
+                feedbackText?.let { msg ->
                     Text(
-                        text = fb,
+                        text = msg,
                         color = pal.accentBright,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text("Liste Adı") },
-                        singleLine = true,
-                        modifier = Modifier.weight(0.85f)
-                    )
-                    OutlinedTextField(
-                        value = serverUrl,
-                        onValueChange = { serverUrl = it },
-                        label = {
-                            Text(
-                                when (selectedType) {
-                                    PlaylistType.XTREAM -> "Sunucu URL"
-                                    PlaylistType.M3U -> "M3U / M3U8 URL"
-                                    PlaylistType.GITHUB -> "GitHub Raw URL"
-                                }
-                            )
-                        },
-                        singleLine = true,
-                        modifier = Modifier.weight(1.15f)
-                    )
-                    if (selectedType == PlaylistType.XTREAM) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Liste Adı (İsteğe bağlı)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = serverUrl,
+                    onValueChange = { serverUrl = it },
+                    label = {
+                        Text(
+                            when (selectedType) {
+                                PlaylistType.XTREAM -> "Sunucu Adresi (http://...:8080)"
+                                PlaylistType.M3U -> "M3U / M3U8 Bağlantısı veya Dosya Yolu"
+                                PlaylistType.GITHUB -> "GitHub Raw (.m3u / .m3u8) Bağlantısı"
+                            }
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (selectedType == PlaylistType.XTREAM) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         OutlinedTextField(
                             value = username,
                             onValueChange = { username = it },
-                            label = { Text("Kullanıcı") },
+                            label = { Text("Kullanıcı Adı") },
                             singleLine = true,
-                            modifier = Modifier.weight(0.8f)
+                            modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
                             value = password,
                             onValueChange = { password = it },
                             label = { Text("Şifre") },
                             singleLine = true,
-                            modifier = Modifier.weight(0.8f)
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -6830,14 +7077,16 @@ private fun AddPlaylistDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(effectiveName, selectedType, serverUrl, username, password) },
+                onClick = {
+                    onSave(effectiveName, selectedType, serverUrl, username, password)
+                },
                 enabled = canSave,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = pal.accentPrimary,
                     contentColor = pal.textPrimary
                 )
             ) {
-                Text("Kaydet", fontWeight = FontWeight.Bold)
+                Text("Kaydet ve Yükle", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
