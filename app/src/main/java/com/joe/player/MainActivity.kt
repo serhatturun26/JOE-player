@@ -249,6 +249,7 @@ object JoeUiPrefs {
     private const val KEY_COMPACT = "compact_list"
     private const val KEY_RESIZE = "default_resize_mode"
     private const val KEY_MINI_PREVIEW = "live_mini_preview"
+    private const val KEY_SHOW_MOVIES = "show_movies_on_screen"
 
     fun loadTheme(context: Context): JoeAccentTheme {
         val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -298,6 +299,18 @@ object JoeUiPrefs {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_MINI_PREVIEW, value)
+            .apply()
+    }
+
+    fun loadShowMoviesOnScreen(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SHOW_MOVIES, true)
+    }
+
+    fun saveShowMoviesOnScreen(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_SHOW_MOVIES, value)
             .apply()
     }
 }
@@ -441,7 +454,7 @@ private object JoePosterMemoryCache {
     fun get(url: String): Bitmap? = cache[url]
 
     fun put(url: String, bitmap: Bitmap) {
-        if (cache.size > 120) {
+        if (cache.size > 180) {
             cache.clear()
         }
         cache[url] = bitmap
@@ -463,21 +476,31 @@ private fun JoeNetworkPoster(
     LaunchedEffect(trimmed) {
         if (trimmed.isEmpty() || bitmap != null) return@LaunchedEffect
         val loaded = withContext(Dispatchers.IO) {
-            runCatching {
-                val conn = (URL(trimmed).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 6000
-                    readTimeout = 8000
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "JOE-Player/1.0")
-                }
-                if (conn.responseCode !in 200..299) return@runCatching null
-                conn.inputStream.use { stream ->
-                    val opts = BitmapFactory.Options().apply {
-                        inSampleSize = 2
+            val candidates = if (trimmed.startsWith("http://", ignoreCase = true)) {
+                listOf(trimmed, "https://" + trimmed.removePrefix("http://"))
+            } else {
+                listOf(trimmed)
+            }
+            for (candidate in candidates) {
+                val bmp = runCatching {
+                    val conn = (URL(candidate).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 7000
+                        readTimeout = 9000
+                        instanceFollowRedirects = true
+                        setRequestProperty(
+                            "User-Agent",
+                            "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                        )
+                        setRequestProperty("Accept", "image/webp,image/apng,image/*,*/*;q=0.8")
                     }
-                    BitmapFactory.decodeStream(stream, null, opts)
-                }
-            }.getOrNull()
+                    if (conn.responseCode !in 200..299) return@runCatching null
+                    val rawBytes = conn.inputStream.use { it.readBytes() }
+                    if (rawBytes.isEmpty()) return@runCatching null
+                    BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+                }.getOrNull()
+                if (bmp != null) return@withContext bmp
+            }
+            null
         }
         if (loaded != null) {
             JoePosterMemoryCache.put(trimmed, loaded)
@@ -1394,10 +1417,24 @@ object JoePlaylistFetcher {
         return readSourceText(urlString)
     }
 
-    private fun buildSubtitle(group: String, year: String, rating: String, genre: String): String {
+    private fun extractField(obj: JSONObject, vararg keys: String): String {
+        for (k in keys) {
+            val raw = obj.opt(k)
+            if (raw != null && raw != JSONObject.NULL) {
+                val str = raw.toString().trim()
+                if (str.isNotEmpty() && !str.equals("null", ignoreCase = true)) {
+                    return str
+                }
+            }
+        }
+        return ""
+    }
+
+    private fun buildSubtitle(group: String, year: String, rating: String, genre: String, duration: String = ""): String {
         val meta = listOfNotNull(
             year.takeIf { it.isNotBlank() },
             rating.takeIf { it.isNotBlank() && it != "0" && it != "0.0" }?.let { "★ $it" },
+            duration.takeIf { it.isNotBlank() },
             genre.takeIf { it.isNotBlank() } ?: group.takeIf { it.isNotBlank() }
         )
         return if (meta.isEmpty()) group else meta.joinToString(" • ")
@@ -1429,6 +1466,7 @@ object JoePlaylistFetcher {
         var currentGroup = "ULUSAL"
         var currentLogo = ""
         var currentYear = ""
+        var currentPlot = ""
 
         for (rawLine in lines) {
             val line = rawLine.trim()
@@ -1440,6 +1478,9 @@ object JoePlaylistFetcher {
 
                 val logoMatch = Regex("""tvg-logo="([^"]*)"""", RegexOption.IGNORE_CASE).find(line)
                 currentLogo = logoMatch?.groupValues?.getOrNull(1)?.trim().orEmpty()
+
+                val plotMatch = Regex("""tvg-plot="([^"]*)"""", RegexOption.IGNORE_CASE).find(line)
+                currentPlot = plotMatch?.groupValues?.getOrNull(1)?.trim().orEmpty()
 
                 val commaIndex = line.lastIndexOf(',')
                 currentTitle = if (commaIndex != -1 && commaIndex + 1 < line.length) {
@@ -1464,18 +1505,21 @@ object JoePlaylistFetcher {
                     JoeChannelItem(
                         id = "${items.size}_${title.hashCode()}",
                         title = title,
-                        subtitle = buildSubtitle(currentGroup, currentYear, "", ""),
+                        subtitle = buildSubtitle(currentGroup, currentYear, "", currentGroup),
                         group = currentGroup,
                         streamUrl = line,
                         category = category,
                         isLive = category == MediaCategory.LIVE || category == MediaCategory.RADIO,
                         posterUrl = currentLogo,
-                        year = currentYear
+                        plot = currentPlot,
+                        year = currentYear,
+                        genre = currentGroup
                     )
                 )
                 currentTitle = ""
                 currentLogo = ""
                 currentYear = ""
+                currentPlot = ""
             }
         }
         return items
@@ -1502,7 +1546,7 @@ object JoePlaylistFetcher {
                 val categoryName = obj.optString("category_name", "")
                     .ifBlank { liveCategories[catId].orEmpty() }
                     .ifBlank { "ULUSAL" }
-                val icon = obj.optString("stream_icon", "")
+                val icon = extractField(obj, "stream_icon", "cover", "icon")
                 val lowerCat = categoryName.lowercase(Locale.ROOT)
                 val lowerName = name.lowercase(Locale.ROOT)
                 val isRadio = lowerCat.contains("radyo") || lowerCat.contains("radio") ||
@@ -1529,25 +1573,30 @@ object JoePlaylistFetcher {
             val array = JSONArray(vodJson)
             for (i in 0 until array.length()) {
                 val obj = array.getJSONObject(i)
-                val streamId = obj.optString("stream_id", "")
-                val name = obj.optString("name", "Film ${i + 1}")
-                val ext = obj.optString("container_extension", "mp4").ifBlank { "mp4" }
-                val catId = obj.optString("category_id", "")
-                val categoryName = obj.optString("category_name", "")
+                val streamId = extractField(obj, "stream_id", "id")
+                val name = extractField(obj, "name", "title").ifBlank { "Film ${i + 1}" }
+                val ext = extractField(obj, "container_extension").ifBlank { "mp4" }
+                val catId = extractField(obj, "category_id")
+                val categoryName = extractField(obj, "category_name")
                     .ifBlank { vodCategories[catId].orEmpty() }
                     .ifBlank { "Filmler" }
-                val poster = obj.optString("stream_icon", obj.optString("cover", ""))
-                val plot = obj.optString("plot", obj.optString("description", ""))
-                val year = obj.optString("releaseDate", obj.optString("year", ""))
-                    .takeIf { it.isNotBlank() }?.take(4).orEmpty()
-                val rating = obj.optString("rating", obj.optString("rating_5based", ""))
-                val genre = obj.optString("genre", "")
+                val poster = extractField(obj, "stream_icon", "cover", "movie_image", "cover_big")
+                val plot = extractField(obj, "plot", "description", "overview")
+                val rawYear = extractField(obj, "releasedate", "releaseDate", "year")
+                val year = rawYear.take(4).ifBlank {
+                    Regex("""\b(19\d{2}|20\d{2})\b""").find(name)?.groupValues?.getOrNull(1).orEmpty()
+                }
+                val rating = extractField(obj, "rating", "rating_5based")
+                val genre = extractField(obj, "genre").ifBlank { categoryName }
+                val duration = extractField(obj, "duration", "runtime")
+                val director = extractField(obj, "director")
+                val cast = extractField(obj, "cast", "actors")
                 if (streamId.isNotEmpty()) {
                     items.add(
                         JoeChannelItem(
                             id = "vod_$streamId",
                             title = name,
-                            subtitle = buildSubtitle(categoryName, year, rating, genre),
+                            subtitle = buildSubtitle(categoryName, year, rating, genre, duration),
                             group = categoryName,
                             streamUrl = "$baseUrl/movie/${playlist.username}/${playlist.password}/$streamId.$ext",
                             category = MediaCategory.MOVIE,
@@ -1556,7 +1605,10 @@ object JoePlaylistFetcher {
                             plot = plot,
                             year = year,
                             rating = rating,
-                            genre = genre
+                            genre = genre,
+                            duration = duration,
+                            director = director,
+                            cast = cast
                         )
                     )
                 }
@@ -1568,25 +1620,27 @@ object JoePlaylistFetcher {
             val array = JSONArray(seriesJson)
             for (i in 0 until array.length()) {
                 val obj = array.getJSONObject(i)
-                val seriesId = obj.optString("series_id", "")
-                val name = obj.optString("name", "Dizi ${i + 1}")
-                val catId = obj.optString("category_id", "")
-                val categoryName = obj.optString("category_name", "")
+                val seriesId = extractField(obj, "series_id", "id")
+                val name = extractField(obj, "name", "title").ifBlank { "Dizi ${i + 1}" }
+                val catId = extractField(obj, "category_id")
+                val categoryName = extractField(obj, "category_name")
                     .ifBlank { seriesCategories[catId].orEmpty() }
                     .ifBlank { "Diziler" }
-                val poster = obj.optString("cover", obj.optString("stream_icon", ""))
-                val plot = obj.optString("plot", obj.optString("description", ""))
-                val year = obj.optString("releaseDate", obj.optString("year", ""))
-                    .takeIf { it.isNotBlank() }?.take(4).orEmpty()
-                val rating = obj.optString("rating", obj.optString("rating_5based", ""))
-                val genre = obj.optString("genre", "")
+                val poster = extractField(obj, "cover", "stream_icon", "backdrop_path")
+                val plot = extractField(obj, "plot", "description")
+                val year = extractField(obj, "releaseDate", "releasedate", "year").take(4)
+                val rating = extractField(obj, "rating", "rating_5based")
+                val genre = extractField(obj, "genre").ifBlank { categoryName }
+                val duration = extractField(obj, "episode_run_time", "duration")
+                val director = extractField(obj, "director")
+                val cast = extractField(obj, "cast", "actors")
                 val infoUrl = "$baseUrl/player_api.php?username=$user&password=$pass&action=get_series_info&series_id=$seriesId"
                 if (seriesId.isNotEmpty()) {
                     items.add(
                         JoeChannelItem(
                             id = "series_$seriesId",
                             title = name,
-                            subtitle = buildSubtitle(categoryName, year, rating, genre),
+                            subtitle = buildSubtitle(categoryName, year, rating, genre, duration),
                             group = categoryName,
                             streamUrl = infoUrl,
                             category = MediaCategory.SERIES,
@@ -1596,6 +1650,9 @@ object JoePlaylistFetcher {
                             year = year,
                             rating = rating,
                             genre = genre,
+                            duration = duration,
+                            director = director,
+                            cast = cast,
                             seriesInfoUrl = infoUrl
                         )
                     )
@@ -1627,16 +1684,21 @@ object JoePlaylistFetcher {
             val infoText = downloadText("$baseUrl/player_api.php?username=$user&password=$pass&action=get_vod_info&vod_id=$vodId")
             val root = JSONObject(infoText)
             val infoObj = root.optJSONObject("info") ?: return@withContext item
+            val movieDataObj = root.optJSONObject("movie_data")
 
-            val plot = infoObj.optString("plot", infoObj.optString("description", "")).ifBlank { item.plot }
-            val genre = infoObj.optString("genre", "").ifBlank { item.genre }
-            val year = infoObj.optString("releasedate", infoObj.optString("releaseDate", ""))
-                .takeIf { it.isNotBlank() }?.take(4) ?: item.year
-            val rating = infoObj.optString("rating", "").ifBlank { item.rating }
-            val duration = infoObj.optString("duration", "")
-            val director = infoObj.optString("director", "")
-            val cast = infoObj.optString("cast", infoObj.optString("actors", ""))
-            val poster = infoObj.optString("movie_image", infoObj.optString("cover_big", "")).ifBlank { item.posterUrl }
+            val plot = extractField(infoObj, "plot", "description", "overview")
+                .ifBlank { movieDataObj?.let { extractField(it, "plot", "description") }.orEmpty() }
+                .ifBlank { item.plot }
+            val genre = extractField(infoObj, "genre").ifBlank { item.genre }
+            val year = extractField(infoObj, "releasedate", "releaseDate", "year")
+                .take(4)
+                .ifBlank { item.year }
+            val rating = extractField(infoObj, "rating", "rating_5based").ifBlank { item.rating }
+            val duration = extractField(infoObj, "duration", "runtime").ifBlank { item.duration }
+            val director = extractField(infoObj, "director").ifBlank { item.director }
+            val cast = extractField(infoObj, "cast", "actors").ifBlank { item.cast }
+            val poster = extractField(infoObj, "movie_image", "cover_big", "stream_icon")
+                .ifBlank { item.posterUrl }
 
             item.copy(
                 plot = plot,
@@ -1647,7 +1709,7 @@ object JoePlaylistFetcher {
                 director = director,
                 cast = cast,
                 posterUrl = poster,
-                subtitle = buildSubtitle(item.group, year, rating, genre)
+                subtitle = buildSubtitle(item.group, year, rating, genre, duration)
             )
         } catch (_: Exception) {
             item
@@ -1673,23 +1735,25 @@ object JoePlaylistFetcher {
             val root = JSONObject(infoText)
             val infoObj = root.optJSONObject("info")
 
-            val updatedPlot = infoObj?.optString("plot", "")?.takeIf { it.isNotBlank() } ?: item.plot
-            val updatedYear = infoObj?.optString("releaseDate", "")?.takeIf { it.isNotBlank() }?.take(4) ?: item.year
-            val updatedRating = infoObj?.optString("rating", "")?.takeIf { it.isNotBlank() } ?: item.rating
-            val updatedGenre = infoObj?.optString("genre", "")?.takeIf { it.isNotBlank() } ?: item.genre
-            val updatedDirector = infoObj?.optString("director", "")?.takeIf { it.isNotBlank() } ?: item.director
-            val updatedCast = infoObj?.optString("cast", "")?.takeIf { it.isNotBlank() } ?: item.cast
-            val updatedPoster = infoObj?.optString("cover", "")?.takeIf { it.isNotBlank() } ?: item.posterUrl
+            val updatedPlot = infoObj?.let { extractField(it, "plot", "description") }?.takeIf { it.isNotBlank() } ?: item.plot
+            val updatedYear = infoObj?.let { extractField(it, "releaseDate", "releasedate", "year") }?.take(4)?.takeIf { it.isNotBlank() } ?: item.year
+            val updatedRating = infoObj?.let { extractField(it, "rating", "rating_5based") }?.takeIf { it.isNotBlank() } ?: item.rating
+            val updatedGenre = infoObj?.let { extractField(it, "genre") }?.takeIf { it.isNotBlank() } ?: item.genre
+            val updatedDuration = infoObj?.let { extractField(it, "episode_run_time", "duration") }?.takeIf { it.isNotBlank() } ?: item.duration
+            val updatedDirector = infoObj?.let { extractField(it, "director") }?.takeIf { it.isNotBlank() } ?: item.director
+            val updatedCast = infoObj?.let { extractField(it, "cast", "actors") }?.takeIf { it.isNotBlank() } ?: item.cast
+            val updatedPoster = infoObj?.let { extractField(it, "cover", "stream_icon") }?.takeIf { it.isNotBlank() } ?: item.posterUrl
 
             val enrichedItem = item.copy(
                 plot = updatedPlot,
                 year = updatedYear,
                 rating = updatedRating,
                 genre = updatedGenre,
+                duration = updatedDuration,
                 director = updatedDirector,
                 cast = updatedCast,
                 posterUrl = updatedPoster,
-                subtitle = buildSubtitle(item.group, updatedYear, updatedRating, updatedGenre)
+                subtitle = buildSubtitle(item.group, updatedYear, updatedRating, updatedGenre, updatedDuration)
             )
 
             val episodes = mutableListOf<JoeEpisodeItem>()
@@ -1836,6 +1900,7 @@ fun JoeMainScreen() {
     var compactList by remember { mutableStateOf(JoeUiPrefs.loadCompactList(context)) }
     var defaultResizeModeIndex by remember { mutableIntStateOf(JoeUiPrefs.loadDefaultResizeModeIndex(context)) }
     var liveMiniPreview by remember { mutableStateOf(JoeUiPrefs.loadLiveMiniPreview(context)) }
+    var showMoviesOnScreen by remember { mutableStateOf(JoeUiPrefs.loadShowMoviesOnScreen(context)) }
     val palette = remember(accentTheme) { JoeColors.palette(accentTheme) }
 
     LaunchedEffect(Unit) {
@@ -2217,6 +2282,7 @@ fun JoeMainScreen() {
                                 compactList = compactList,
                                 defaultResizeModeIndex = defaultResizeModeIndex,
                                 liveMiniPreview = liveMiniPreview,
+                                showMoviesOnScreen = showMoviesOnScreen,
                                 activePlaylist = activePlaylist,
                                 playlists = playlists,
                                 isRefreshing = isRefreshing,
@@ -2238,6 +2304,16 @@ fun JoeMainScreen() {
                                     val next = !liveMiniPreview
                                     liveMiniPreview = next
                                     JoeUiPrefs.saveLiveMiniPreview(context, next)
+                                },
+                                onToggleShowMoviesOnScreen = {
+                                    val next = !showMoviesOnScreen
+                                    showMoviesOnScreen = next
+                                    JoeUiPrefs.saveShowMoviesOnScreen(context, next)
+                                    statusMessage = if (next) {
+                                        "Filmler ekranda görünecek şekilde açıldı."
+                                    } else {
+                                        "Filmler ekranda gizlendi."
+                                    }
                                 },
                                 onRefreshActivePlaylist = {
                                     activePlaylist?.let { refreshPlaylist(it) }
@@ -2266,6 +2342,7 @@ fun JoeMainScreen() {
                                 selectedTab = selectedTab,
                                 hasActivePlaylist = activePlaylist != null,
                                 compactList = compactList,
+                                showMoviesOnScreen = showMoviesOnScreen,
                                 liveItems = liveItems,
                                 movieItems = movieItems,
                                 seriesItems = seriesItems,
@@ -2277,7 +2354,11 @@ fun JoeMainScreen() {
                                         detailTarget = item
                                     }
                                 },
-                                onOpenQrScreen = { showQrUploadScreen = true }
+                                onOpenQrScreen = { showQrUploadScreen = true },
+                                onOpenSettings = {
+                                    selectedTab = JoeTab.SETTINGS
+                                    showLeftMenuRail = true
+                                }
                             )
                         }
                     }
@@ -3081,17 +3162,19 @@ private fun TvPosterShelfDashboard(
     selectedTab: JoeTab,
     hasActivePlaylist: Boolean,
     compactList: Boolean,
+    showMoviesOnScreen: Boolean,
     liveItems: List<JoeChannelItem>,
     movieItems: List<JoeChannelItem>,
     seriesItems: List<JoeChannelItem>,
     radioItems: List<JoeChannelItem>,
     onActivateItem: (JoeChannelItem) -> Unit,
-    onOpenQrScreen: () -> Unit
+    onOpenQrScreen: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     val pal = LocalJoePalette.current
     val initialFocus = remember { FocusRequester() }
 
-    LaunchedEffect(selectedTab, hasActivePlaylist) {
+    LaunchedEffect(selectedTab, hasActivePlaylist, showMoviesOnScreen) {
         if (hasActivePlaylist) {
             delay(100L)
             runCatching { initialFocus.requestFocus() }
@@ -3160,23 +3243,59 @@ private fun TvPosterShelfDashboard(
     ) {
         when (selectedTab) {
             JoeTab.MOVIES -> {
-                item(key = "movies_shelf") {
-                    PosterShelfRow(
-                        title = "Yeni Eklenen Filmler",
-                        items = movieItems.take(40),
-                        isCompact = compactList,
-                        firstCardFocus = initialFocus,
-                        fallbackIcon = Icons.Rounded.Movie,
-                        onActivateItem = onActivateItem
-                    )
+                if (!showMoviesOnScreen) {
+                    item(key = "movies_hidden_notice") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(pal.card)
+                                .border(1.dp, pal.borderMuted, RoundedCornerShape(12.dp))
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Filmler Ekranda Gizli",
+                                color = pal.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Filmlerin ekranda görünmesi ayarlardan kapatılmış (${movieItems.size} film hazır).",
+                                color = pal.textSecondary,
+                                fontSize = 12.sp
+                            )
+                            Button(
+                                onClick = onOpenSettings,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = pal.accentPrimary,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text("Ayarlardan Aç", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                } else {
+                    item(key = "movies_shelf") {
+                        PosterShelfRow(
+                            title = "Filmler (${movieItems.size})",
+                            items = movieItems,
+                            isCompact = compactList,
+                            firstCardFocus = initialFocus,
+                            fallbackIcon = Icons.Rounded.Movie,
+                            onActivateItem = onActivateItem
+                        )
+                    }
                 }
             }
 
             JoeTab.SERIES -> {
                 item(key = "series_shelf") {
                     PosterShelfRow(
-                        title = "Yeni Eklenen Diziler",
-                        items = seriesItems.take(60),
+                        title = "Yeni Eklenen Diziler (${seriesItems.size})",
+                        items = seriesItems,
                         isCompact = compactList,
                         firstCardFocus = initialFocus,
                         fallbackIcon = Icons.Rounded.Tv,
@@ -3189,7 +3308,7 @@ private fun TvPosterShelfDashboard(
                 item(key = "live_shelf") {
                     PosterShelfRow(
                         title = "Canlı TV Kanalları (${liveItems.size})",
-                        items = liveItems.take(80),
+                        items = liveItems,
                         isCompact = compactList,
                         firstCardFocus = initialFocus,
                         fallbackIcon = Icons.Rounded.LiveTv,
@@ -3204,7 +3323,7 @@ private fun TvPosterShelfDashboard(
                 item(key = "radio_shelf") {
                     PosterShelfRow(
                         title = if (radioItems.isNotEmpty()) "Radyo İstasyonları (${radioItems.size})" else "Ses & Canlı Yayınlar",
-                        items = radioSource.take(60),
+                        items = radioSource,
                         isCompact = compactList,
                         firstCardFocus = initialFocus,
                         fallbackIcon = Icons.Rounded.Radio,
@@ -3257,11 +3376,18 @@ private fun PosterShelfRow(
                 horizontalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 14.dp),
                 contentPadding = PaddingValues(end = 12.dp)
             ) {
-                itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
+                itemsIndexed(items, key = { idx, item -> "${item.id}_$idx" }) { index, item ->
                     var focused by remember { mutableStateOf(false) }
+                    val infoLine = remember(item) {
+                        listOfNotNull(
+                            item.year.takeIf { it.isNotBlank() },
+                            item.rating.takeIf { it.isNotBlank() && it != "0" && it != "0.0" }?.let { "★ $it" },
+                            item.genre.takeIf { it.isNotBlank() } ?: item.group.takeIf { it.isNotBlank() }
+                        ).joinToString(" • ")
+                    }
                     Column(
                         modifier = Modifier
-                            .width(if (isCompact) 118.dp else 138.dp)
+                            .width(if (isCompact) 122.dp else 144.dp)
                             .then(
                                 if (index == 0 && firstCardFocus != null) {
                                     Modifier.focusRequester(firstCardFocus)
@@ -3272,8 +3398,8 @@ private fun PosterShelfRow(
                             .onFocusChanged { focused = it.isFocused }
                             .focusable()
                             .clickable { onActivateItem(item) },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalAlignment = Alignment.Start,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Box(
                             modifier = Modifier
@@ -3320,6 +3446,16 @@ private fun PosterShelfRow(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+
+                        if (infoLine.isNotBlank()) {
+                            Text(
+                                text = infoLine,
+                                color = if (focused) pal.accentBright else pal.textSecondary,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -3333,6 +3469,7 @@ private fun SettingsManagementSection(
     compactList: Boolean,
     defaultResizeModeIndex: Int,
     liveMiniPreview: Boolean,
+    showMoviesOnScreen: Boolean,
     activePlaylist: JoePlaylist?,
     playlists: List<JoePlaylist>,
     isRefreshing: Boolean,
@@ -3340,6 +3477,7 @@ private fun SettingsManagementSection(
     onToggleCompactList: () -> Unit,
     onSelectResizeModeIndex: (Int) -> Unit,
     onToggleLiveMiniPreview: () -> Unit,
+    onToggleShowMoviesOnScreen: () -> Unit,
     onRefreshActivePlaylist: () -> Unit,
     onOpenQrScreen: () -> Unit,
     onOpenAddPlaylistDialog: () -> Unit,
@@ -3638,6 +3776,47 @@ private fun SettingsManagementSection(
                         color = pal.textPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tvFocusableCard(onClick = onToggleShowMoviesOnScreen, shape = RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Movie,
+                            contentDescription = null,
+                            tint = pal.accentBright,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Filmleri Ekranda Göster",
+                                color = pal.textPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Filmler sekmesinin ekranda görünümünü açar veya gizler",
+                                color = pal.textSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                    Text(
+                        text = if (showMoviesOnScreen) "AÇIK" else "KAPALI",
+                        color = if (showMoviesOnScreen) pal.accentBright else pal.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
 
