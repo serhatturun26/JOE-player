@@ -2063,7 +2063,7 @@ fun JoeMainScreen() {
             JoePlaylistStorage.savePlaylists(context, updated)
             activePlaylistId = newPlaylist.id
             JoePlaylistStorage.setActivePlaylistId(context, newPlaylist.id)
-            refreshPlaylist(newPlaylist, switchToMoviesSuccess = switchToMovies)
+            refreshPlaylist(newPlaylist, switchToMoviesOnSuccess = switchToMovies)
         }
 
         val currentAddPlaylistRef = rememberUpdatedState { payload: RemotePlaylistPayload ->
@@ -7043,8 +7043,8 @@ private fun AddPlaylistDialog(
                         Text(
                             when (selectedType) {
                                 PlaylistType.XTREAM -> "Sunucu Adresi (http://...:8080)"
-                                PlaylistType.M3U -> "M3U / M3U8 Bağlantısı veya Dosya Yolu"
-                                PlaylistType.GITHUB -> "GitHub Raw (.m3u / .m3u8) Bağlantısı"
+                                PlaylistType.M3U -> "M3U / M3U8 URL veya Dosya Yolu"
+                                PlaylistType.GITHUB -> "GitHub Raw / M3U8 URL"
                             }
                         )
                     },
@@ -7077,9 +7077,7 @@ private fun AddPlaylistDialog(
         },
         confirmButton = {
             Button(
-                onClick = {
-                    onSave(effectiveName, selectedType, serverUrl, username, password)
-                },
+                onClick = { onSave(effectiveName, selectedType, serverUrl, username, password) },
                 enabled = canSave,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = pal.accentPrimary,
