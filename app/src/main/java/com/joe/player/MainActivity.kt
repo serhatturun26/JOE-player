@@ -1114,6 +1114,195 @@ data class JoeChannelItem(
     val seriesInfoUrl: String = ""
 )
 
+object JoeCurrentCatalog2026 {
+    val featuredMovies: List<JoeChannelItem> = listOf(
+        JoeChannelItem(
+            id = "cur26_m1",
+            title = "Dune: Çöl Gezegeni Bölüm Üç",
+            subtitle = "2026 • ★ 8.6 • Bilim-Kurgu, Macera",
+            group = "Aralık 2026 Vizyon",
+            category = MediaCategory.MOVIE,
+            isLive = false,
+            year = "2026",
+            rating = "8.6",
+            genre = "Bilim-Kurgu, Macera",
+            plot = "Arrakis'teki iktidar mücadelesi ve Paul Atreides'in kaderi Aralık 2026 vizyonuyla devam ediyor."
+        ),
+        JoeChannelItem(
+            id = "cur26_m2",
+            title = "Avengers: Doomsday",
+            subtitle = "2026 • ★ 8.4 • Aksiyon, Macera",
+            group = "Aralık 2026 Vizyon",
+            category = MediaCategory.MOVIE,
+            isLive = false,
+            year = "2026",
+            rating = "8.4",
+            genre = "Aksiyon, Macera",
+            plot = "Çoklu evreni sarsan yeni tehdit karşısında kahramanlar Aralık 2026'da bir araya geliyor."
+        ),
+        JoeChannelItem(
+            id = "cur26_m3",
+            title = "Vahşi Gece 2",
+            subtitle = "2026 • ★ 7.5 • Aksiyon, Komedi",
+            group = "Aralık 2026 Vizyon",
+            category = MediaCategory.MOVIE,
+            isLive = false,
+            year = "2026",
+            rating = "7.5",
+            genre = "Aksiyon, Komedi",
+            plot = "Yılbaşı gecesi beklenmedik bir baskınla karşı karşıya kalan ekibin aksiyon dolu macerası."
+        ),
+        JoeChannelItem(
+            id = "cur26_m4",
+            title = "Örümcek-Adam: Yepyeni Bir Gün",
+            subtitle = "2026 • ★ 8.1 • Aksiyon, Fantastik",
+            group = "Aralık 2026 Vizyon",
+            category = MediaCategory.MOVIE,
+            isLive = false,
+            year = "2026",
+            rating = "8.1",
+            genre = "Aksiyon, Fantastik",
+            plot = "Peter Parker yeni bir başlangıcın eşiğinde şehri korumak için yeniden sahnede."
+        ),
+        JoeChannelItem(
+            id = "cur26_m5",
+            title = "Rafadan Tayfa: Gordion",
+            subtitle = "2026 • ★ 8.0 • Animasyon, Macera",
+            group = "Aralık 2026 Vizyon",
+            category = MediaCategory.MOVIE,
+            isLive = false,
+            year = "2026",
+            rating = "8.0",
+            genre = "Animasyon, Macera",
+            plot = "Tayfa, Gordion düğümünün izinde tarihi ve gizemli bir yolculuğa çıkıyor."
+        ),
+        JoeChannelItem(
+            id = "cur26_m6",
+            title = "Açlık Oyunları: Hasatta Gündoğumu",
+            subtitle = "2026 • ★ 8.2 • Aksiyon, Macera",
+            group = "Kasım 2026 Vizyon",
+            category = MediaCategory.MOVIE,
+            isLive = false,
+            year = "2026",
+            rating = "8.2",
+            genre = "Aksiyon, Macera",
+            plot = "Panem tarihinin dönüm noktalarından birinde geçen heyecan dolu hikâye."
+        ),
+        JoeChannelItem(
+            id = "cur26_m7",
+            title = "Aşk Tesadüfleri Sever 3",
+            subtitle = "2026 • ★ 7.3 • Dram, Romantik",
+            group = "Kasım 2026 Vizyon",
+            category = MediaCategory.MOVIE,
+            isLive = false,
+            year = "2026",
+            rating = "7.3",
+            genre = "Dram, Romantik",
+            plot = "Zaman ve tesadüflerin kesiştiği yeni bir aşk hikâyesi."
+        ),
+        JoeChannelItem(
+            id = "cur26_m8",
+            title = "Zor Baba 4",
+            subtitle = "2026 • ★ 7.0 • Komedi, Aile",
+            group = "Kasım 2026 Vizyon",
+            category = MediaCategory.MOVIE,
+            isLive = false,
+            year = "2026",
+            rating = "7.0",
+            genre = "Komedi, Aile",
+            plot = "Ailenin yeni kuşaklarıyla birlikte kahkaha dolu yeni maceralar."
+        )
+    )
+
+    val featuredSeries: List<JoeChannelItem> = listOf(
+        JoeChannelItem(
+            id = "cur26_s1",
+            title = "İlk Göktürk",
+            subtitle = "2026 • ★ 8.8 • Tarih, Macera",
+            group = "Aralık 2026 Diziler",
+            category = MediaCategory.SERIES,
+            isLive = false,
+            year = "2026",
+            rating = "8.8",
+            genre = "Tarih, Macera",
+            plot = "Göktürklerin kuruluşuna giden destansı süreci anlatan 2026 yapımı dizi."
+        ),
+        JoeChannelItem(
+            id = "cur26_s2",
+            title = "Maxton Hall - 3. Sezon",
+            subtitle = "2026 • ★ 8.3 • Dram, Romantik",
+            group = "Aralık 2026 Diziler",
+            category = MediaCategory.SERIES,
+            isLive = false,
+            year = "2026",
+            rating = "8.3",
+            genre = "Dram, Romantik",
+            plot = "Yeni ve final sezon bölümleriyle Aralık 2026'da izleyiciyle buluşuyor."
+        ),
+        JoeChannelItem(
+            id = "cur26_s3",
+            title = "Emily in Paris - 6. Sezon",
+            subtitle = "2026 • ★ 7.6 • Komedi, Dram",
+            group = "Aralık 2026 Diziler",
+            category = MediaCategory.SERIES,
+            isLive = false,
+            year = "2026",
+            rating = "7.6",
+            genre = "Komedi, Dram",
+            plot = "Paris'teki yeni gelişmeler ve final sezonu bölümleriyle yayında."
+        ),
+        JoeChannelItem(
+            id = "cur26_s4",
+            title = "Yüzüklerin Efendisi: Güç Yüzükleri - 3. Sezon",
+            subtitle = "2026 • ★ 8.1 • Fantastik, Macera",
+            group = "Kasım 2026 Diziler",
+            category = MediaCategory.SERIES,
+            isLive = false,
+            year = "2026",
+            rating = "8.1",
+            genre = "Fantastik, Macera",
+            plot = "İkinci Çağ'da Orta Dünya'daki güç dengelerini değiştiren yeni sezon."
+        ),
+        JoeChannelItem(
+            id = "cur26_s5",
+            title = "Bir Başkadır - 2. Sezon",
+            subtitle = "2026 • ★ 8.9 • Dram",
+            group = "Kasım 2026 Diziler",
+            category = MediaCategory.SERIES,
+            isLive = false,
+            year = "2026",
+            rating = "8.9",
+            genre = "Dram",
+            plot = "Farklı hayatların kesiştiği yeni bölümleriyle geri döndü."
+        ),
+        JoeChannelItem(
+            id = "cur26_s6",
+            title = "Percy Jackson and the Olympians - 3. Sezon",
+            subtitle = "2026 • ★ 8.2 • Fantastik, Macera",
+            group = "Kasım 2026 Diziler",
+            category = MediaCategory.SERIES,
+            isLive = false,
+            year = "2026",
+            rating = "8.2",
+            genre = "Fantastik, Macera",
+            plot = "Mitolojik görevler ve yeni mücadelelerle üçüncü sezon yayında."
+        )
+    )
+
+    fun prioritizeRecent2026(items: List<JoeChannelItem>): List<JoeChannelItem> {
+        if (items.isEmpty()) return items
+        return items.sortedByDescending { item ->
+            val combined = "${item.title} ${item.subtitle} ${item.group} ${item.year}".lowercase(Locale.ROOT)
+            var score = 0
+            if (combined.contains("2026")) score += 100
+            if (combined.contains("aralık") || combined.contains("december") || combined.contains("12/2026")) score += 40
+            if (combined.contains("kasım") || combined.contains("november") || combined.contains("11/2026")) score += 25
+            if (combined.contains("vizyon") || combined.contains("yeni") || combined.contains("sezon")) score += 15
+            score
+        }
+    }
+}
+
 data class JoePlaybackSession(
     val channel: JoeChannelItem,
     val streamUrl: String,
@@ -1153,7 +1342,7 @@ object JoeBrowserStorage {
         BrowserBookmark("Google", "https://www.google.com"),
         BrowserBookmark("YouTube", "https://m.youtube.com"),
         BrowserBookmark("Canlı TV", "https://www.google.com/search?q=canli+tv+izle"),
-        BrowserBookmark("Film İzle", "https://www.google.com/search?q=film+izle")
+        BrowserBookmark("Aralık 2026 Filmleri", "https://www.google.com/search?q=aralik+2026+filmleri")
     )
 
     fun loadBookmarks(context: Context): List<BrowserBookmark> {
@@ -1990,10 +2179,12 @@ fun JoeMainScreen() {
             allItems.filter { it.category == MediaCategory.LIVE || (it.isLive && it.category != MediaCategory.RADIO) }
         }
         val movieItems = remember(allItems) {
-            allItems.filter { it.category == MediaCategory.MOVIE }.reversed()
+            val fromPlaylist = allItems.filter { it.category == MediaCategory.MOVIE }.reversed()
+            JoeCurrentCatalog2026.prioritizeRecent2026(fromPlaylist + JoeCurrentCatalog2026.featuredMovies)
         }
         val seriesItems = remember(allItems) {
-            allItems.filter { it.category == MediaCategory.SERIES }.reversed()
+            val fromPlaylist = allItems.filter { it.category == MediaCategory.SERIES }.reversed()
+            JoeCurrentCatalog2026.prioritizeRecent2026(fromPlaylist + JoeCurrentCatalog2026.featuredSeries)
         }
         val radioItems = remember(allItems) {
             allItems.filter { it.category == MediaCategory.RADIO }
@@ -2004,7 +2195,7 @@ fun JoeMainScreen() {
 
         var selectedTab by remember { mutableStateOf(JoeTab.MOVIES) }
         var showLeftMenuRail by remember { mutableStateOf(true) }
-        var showQrUploadScreen by remember { mutableStateOf(playlists.isEmpty()) }
+        var showQrUploadScreen by remember { mutableStateOf(false) }
         var detailTarget by remember { mutableStateOf<JoeChannelItem?>(null) }
         var playbackSession by remember { mutableStateOf<JoePlaybackSession?>(null) }
         var showAddPlaylistDialog by remember { mutableStateOf(false) }
@@ -2029,7 +2220,7 @@ fun JoeMainScreen() {
         fun refreshPlaylist(playlist: JoePlaylist, switchToMoviesOnSuccess: Boolean = false) {
             if (isRefreshing) return
             isRefreshing = true
-            statusMessage = "\"${playlist.name}\" listesi indiriliyor ve içerikler hazırlanıyor..."
+            statusMessage = "\"${playlist.name}\" listesi indiriliyor ve güncel içerikler hazırlanıyor..."
 
             coroutineScope.launch {
                 val result = JoePlaylistFetcher.fetchAndParse(playlist)
@@ -2068,7 +2259,7 @@ fun JoeMainScreen() {
 
         val currentAddPlaylistRef = rememberUpdatedState { payload: RemotePlaylistPayload ->
             showQrUploadScreen = true
-            statusMessage = "\"${payload.name}\" telefondan alındı, içerikler yükleniyor..."
+            statusMessage = "\"${payload.name}\" telefondan alındı, güncel içerikler yükleniyor..."
             addPlaylist(
                 JoePlaylist(
                     id = UUID.randomUUID().toString(),
@@ -3245,61 +3436,9 @@ private fun TvPosterShelfDashboard(
     val initialFocus = remember { FocusRequester() }
     val gridCols = if (posterGridColumns == 6) 6 else 4
 
-    LaunchedEffect(selectedTab, hasActivePlaylist, showMoviesOnScreen, gridCols) {
-        if (hasActivePlaylist) {
-            delay(100L)
-            runCatching { initialFocus.requestFocus() }
-        }
-    }
-
-    if (!hasActivePlaylist) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(20.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 420.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(pal.card)
-                    .border(1.dp, pal.borderMuted, RoundedCornerShape(14.dp))
-                    .padding(18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.QrCode2,
-                    contentDescription = null,
-                    tint = pal.accentBright,
-                    modifier = Modifier.size(36.dp)
-                )
-                Text(
-                    text = "Henüz Liste Eklenmedi",
-                    color = pal.textPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
-                )
-                Text(
-                    text = "QR kodu okutarak telefon veya tabletten Xtream bilgilerini ya da M3U8 dosyanı gönderebilirsin.",
-                    color = pal.textSecondary,
-                    fontSize = 12.sp
-                )
-                Button(
-                    onClick = onOpenQrScreen,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = pal.accentPrimary,
-                        contentColor = pal.textPrimary
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("QR Kod Ekranını Aç", fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-        return
+    LaunchedEffect(selectedTab, showMoviesOnScreen, gridCols) {
+        delay(100L)
+        runCatching { initialFocus.requestFocus() }
     }
 
     when (selectedTab) {
@@ -3326,7 +3465,7 @@ private fun TvPosterShelfDashboard(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Filmlerin ekranda görünmesi ayarlardan kapatılmış (${movieItems.size} film hazır).",
+                            text = "Filmlerin ekranda görünmesi ayarlardan kapatılmış (${movieItems.size} güncel film hazır).",
                             color = pal.textSecondary,
                             fontSize = 12.sp
                         )
@@ -3344,7 +3483,7 @@ private fun TvPosterShelfDashboard(
                 }
             } else {
                 PosterGridSection(
-                    title = "Filmler (${movieItems.size}) • ${gridCols}'lü Görünüm",
+                    title = "Güncel Filmler • Aralık 2026 (${movieItems.size}) • ${gridCols}'lü",
                     items = movieItems,
                     columns = gridCols,
                     isCompact = compactList,
@@ -3357,7 +3496,7 @@ private fun TvPosterShelfDashboard(
 
         JoeTab.SERIES -> {
             PosterGridSection(
-                title = "Diziler (${seriesItems.size}) • ${gridCols}'lü Görünüm",
+                title = "Güncel Diziler • Aralık 2026 (${seriesItems.size}) • ${gridCols}'lü",
                 items = seriesItems,
                 columns = gridCols,
                 isCompact = compactList,
@@ -3368,22 +3507,41 @@ private fun TvPosterShelfDashboard(
         }
 
         JoeTab.LIVE -> {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(pal.background),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
-            ) {
-                item(key = "live_shelf") {
-                    PosterShelfRow(
-                        title = "Canlı TV Kanalları (${liveItems.size})",
-                        items = liveItems,
-                        isCompact = compactList,
-                        firstCardFocus = initialFocus,
-                        fallbackIcon = Icons.Rounded.LiveTv,
-                        showLiveTag = true,
-                        onActivateItem = onActivateItem
-                    )
+            if (!hasActivePlaylist && liveItems.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(20.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Button(
+                        onClick = onOpenQrScreen,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = pal.accentPrimary,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text("Canlı TV İçin QR Liste Yükle", fontWeight = FontWeight.Bold)
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(pal.background),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    item(key = "live_shelf") {
+                        PosterShelfRow(
+                            title = "Canlı TV Kanalları (${liveItems.size})",
+                            items = liveItems,
+                            isCompact = compactList,
+                            firstCardFocus = initialFocus,
+                            fallbackIcon = Icons.Rounded.LiveTv,
+                            showLiveTag = true,
+                            onActivateItem = onActivateItem
+                        )
+                    }
                 }
             }
         }
@@ -4221,7 +4379,7 @@ private fun QrRemoteUploadScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = statusText ?: "Kanal ve içerik listesi sunucudan çekiliyor, lütfen bekleyin.",
+                    text = statusText ?: "Kanal ve güncel içerik listesi sunucudan çekiliyor, lütfen bekleyin.",
                     color = pal.textPrimary,
                     fontSize = 12.sp
                 )
@@ -6820,144 +6978,71 @@ private fun AddPlaylistDialog(
 ) {
     val pal = LocalJoePalette.current
     val context = LocalContext.current
-    var selectedType by remember { mutableStateOf(PlaylistType.XTREAM) }
     var name by remember { mutableStateOf("") }
+    var selectedType by remember { mutableStateOf(PlaylistType.XTREAM) }
     var serverUrl by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var quickPasteText by remember { mutableStateOf("") }
-    var feedbackText by remember { mutableStateOf<String?>(null) }
+    var errorText by remember { mutableStateOf<String?>(null) }
 
-    fun applyQuickTextManual(raw: String) {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) {
-            feedbackText = "Ayrıştırılacak metin girin."
+    fun applyQuickText(raw: String) {
+        val parsed = parseQuickImportInput(raw, selectedType)
+        if (parsed == null) {
+            errorText = "Yapıştırılan metin tanınamadı. Sunucu/M3U bağlantısı veya sunucu|kullanıcı|şifre girin."
             return
         }
-        val parsed = parseQuickImportInput(trimmed, selectedType)
-        if (parsed != null) {
-            selectedType = parsed.type
-            serverUrl = parsed.serverUrl
-            if (parsed.username.isNotBlank()) username = parsed.username
-            if (parsed.password.isNotBlank()) password = parsed.password
-            if (name.isBlank() && parsed.suggestedName.isNotBlank()) {
-                name = parsed.suggestedName
-            }
-            feedbackText = "Bilgiler alanlara aktarıldı (${parsed.type.label})."
-        } else {
-            serverUrl = trimmed
-            if (name.isBlank()) {
-                name = runCatching {
-                    URL(if (trimmed.startsWith("http")) trimmed else "http://$trimmed")
-                        .host.removePrefix("www.")
-                }.getOrDefault("Yeni Liste").ifBlank { "Yeni Liste" }
-            }
-            feedbackText = "Bağlantı sunucu alanına aktarıldı."
+        selectedType = parsed.type
+        serverUrl = parsed.serverUrl
+        if (parsed.username.isNotEmpty()) username = parsed.username
+        if (parsed.password.isNotEmpty()) password = parsed.password
+        if (name.isBlank() && parsed.suggestedName.isNotBlank()) {
+            name = parsed.suggestedName
         }
+        errorText = null
     }
 
-    fun pasteFromClipboardManual() {
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
-        if (clip.isEmpty()) {
-            feedbackText = "Panoda metin bulunamadı."
-            return
-        }
-        quickPasteText = clip
-        feedbackText = "Metin yapıştırıldı; alanlara aktarmak için 'Aktar' düğmesine basın."
-    }
-
-    val filePickerLauncher = rememberLauncherForActivityResult(
+    val m3uFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            val content = context.contentResolver.openInputStream(uri)?.use { input ->
-                input.bufferedReader(StandardCharsets.UTF_8).readText()
-            }.orEmpty()
-            if (content.isBlank()) {
-                feedbackText = "Seçilen dosya boş veya okunamadı."
-                return@rememberLauncherForActivityResult
+        if (uri != null) {
+            runCatching {
+                val inputStream = context.contentResolver.openInputStream(uri)
+                val content = inputStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }
+                if (!content.isNullOrBlank()) {
+                    val tempFile = File(context.cacheDir, "local_${System.currentTimeMillis()}.m3u8")
+                    tempFile.writeText(content, StandardCharsets.UTF_8)
+                    selectedType = PlaylistType.M3U
+                    serverUrl = tempFile.absolutePath
+                    if (name.isBlank()) {
+                        name = "Yerel M3U8 Liste"
+                    }
+                    errorText = null
+                } else {
+                    errorText = "Seçilen dosya boş görünüyor."
+                }
+            }.onFailure {
+                errorText = "Dosya okunamadı: ${it.message}"
             }
-            val displayName = uri.lastPathSegment
-                ?.substringAfterLast('/')
-                ?.substringAfterLast(':')
-                ?.substringBeforeLast('.')
-                ?.takeIf { it.isNotBlank() }
-                ?: "Yerel M3U8"
-            val cachedFile = File(context.cacheDir, "local_playlist_${System.currentTimeMillis()}.m3u8")
-            cachedFile.writeText(content, StandardCharsets.UTF_8)
-            selectedType = PlaylistType.M3U
-            serverUrl = cachedFile.absolutePath
-            if (name.isBlank()) name = displayName
-            feedbackText = "\"$displayName\" dosyası hazırlandı."
-        }.onFailure {
-            feedbackText = "Dosya okunurken hata oluştu."
         }
     }
-
-    val effectiveName = name.trim().ifBlank {
-        runCatching {
-            val rawUrl = serverUrl.trim()
-            if (rawUrl.startsWith("file:", ignoreCase = true) || rawUrl.startsWith("/")) {
-                File(rawUrl.removePrefix("file://").removePrefix("file:")).nameWithoutExtension
-            } else {
-                val normalized = if (rawUrl.startsWith("http")) rawUrl else "http://$rawUrl"
-                URL(normalized).host.removePrefix("www.")
-            }
-        }.getOrDefault("").ifBlank { "Yeni Liste" }
-    }
-
-    val canSave = serverUrl.isNotBlank() &&
-        (selectedType != PlaylistType.XTREAM || (username.isNotBlank() && password.isNotBlank()))
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = pal.card,
         titleContentColor = pal.textPrimary,
-        modifier = Modifier.widthIn(min = 420.dp, max = 640.dp),
+        textContentColor = pal.textSecondary,
         title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(text = "Hızlı Liste Ekle", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(
-                        onClick = { pasteFromClipboardManual() },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentPaste,
-                            contentDescription = null,
-                            tint = pal.accentBright,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Panodan", color = pal.textPrimary, fontSize = 11.sp, maxLines = 1)
-                    }
-                    OutlinedButton(
-                        onClick = { filePickerLauncher.launch(arrayOf("*/*")) },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FileOpen,
-                            contentDescription = null,
-                            tint = pal.accentBright,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("M3U Dosya", color = pal.textPrimary, fontSize = 11.sp, maxLines = 1)
-                    }
-                }
-            }
+            Text(
+                text = "Yeni Liste Ekle",
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp
+            )
         },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 270.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -6966,30 +7051,30 @@ private fun AddPlaylistDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     PlaylistType.entries.forEach { type ->
-                        val active = selectedType == type
+                        val isSelected = selectedType == type
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) pal.accentPrimary else pal.surface)
+                                .background(if (isSelected) pal.accentPrimary else pal.surface)
                                 .border(
-                                    1.dp,
-                                    if (active) pal.accentBright else pal.borderMuted,
-                                    RoundedCornerShape(8.dp)
+                                    width = 1.dp,
+                                    color = if (isSelected) pal.accentBright else pal.borderMuted,
+                                    shape = RoundedCornerShape(8.dp)
                                 )
-                                .clickable { selectedType = type }
-                                .padding(vertical = 7.dp),
+                                .clickable {
+                                    selectedType = type
+                                    errorText = null
+                                }
+                                .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = when (type) {
-                                    PlaylistType.XTREAM -> "Xtream"
-                                    PlaylistType.M3U -> "M3U"
-                                    PlaylistType.GITHUB -> "GitHub"
-                                },
-                                color = pal.textPrimary,
-                                fontSize = 12.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
+                                text = type.label,
+                                color = if (isSelected) pal.textPrimary else pal.textSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
                             )
                         }
                     }
@@ -6997,42 +7082,71 @@ private fun AddPlaylistDialog(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedTextField(
                         value = quickPasteText,
                         onValueChange = { quickPasteText = it },
-                        label = { Text("Hızlı Yapıştır (URL veya sunucu | kullanıcı | şifre)") },
+                        label = { Text("Hızlı Yapıştır (M3U / Xtream)", fontSize = 11.sp) },
                         singleLine = true,
+                        textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
                         modifier = Modifier.weight(1f)
                     )
-                    Button(
-                        onClick = { applyQuickTextManual(quickPasteText) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = pal.accentPrimary,
-                            contentColor = pal.textPrimary
-                        ),
-                        shape = RoundedCornerShape(8.dp)
+                    OutlinedButton(
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val clipStr = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                            if (clipStr.isNotBlank()) {
+                                quickPasteText = clipStr
+                                applyQuickText(clipStr)
+                            } else if (quickPasteText.isNotBlank()) {
+                                applyQuickText(quickPasteText)
+                            } else {
+                                errorText = "Panoda yapıştırılacak metin bulunamadı."
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                     ) {
-                        Text("Aktar", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                        Icon(
+                            imageVector = Icons.Rounded.ContentPaste,
+                            contentDescription = "Yapıştır",
+                            tint = pal.accentBright,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Yapıştır", color = pal.textPrimary, fontSize = 11.sp)
                     }
                 }
 
-                feedbackText?.let { msg ->
-                    Text(
-                        text = msg,
-                        color = pal.accentBright,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                if (selectedType == PlaylistType.M3U) {
+                    OutlinedButton(
+                        onClick = {
+                            m3uFilePicker.launch(arrayOf("*/*"))
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileOpen,
+                            contentDescription = null,
+                            tint = pal.accentBright,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Cihazdan .m3u / .m3u8 Dosyası Seç",
+                            color = pal.textPrimary,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
 
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Liste Adı (İsteğe bağlı)") },
+                    label = { Text("Liste Adı", fontSize = 11.sp) },
                     singleLine = true,
+                    textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -7041,44 +7155,71 @@ private fun AddPlaylistDialog(
                     onValueChange = { serverUrl = it },
                     label = {
                         Text(
-                            when (selectedType) {
-                                PlaylistType.XTREAM -> "Sunucu Adresi (http://...:8080)"
-                                PlaylistType.M3U -> "M3U / M3U8 URL veya Dosya Yolu"
-                                PlaylistType.GITHUB -> "GitHub Raw / M3U8 URL"
-                            }
+                            text = when (selectedType) {
+                                PlaylistType.XTREAM -> "Sunucu URL (ör. http://sunucu:8080)"
+                                PlaylistType.M3U -> "M3U / M3U8 Bağlantısı veya Dosya Yolu"
+                                PlaylistType.GITHUB -> "GitHub Raw .m3u / .m3u8 URL"
+                            },
+                            fontSize = 11.sp
                         )
                     },
                     singleLine = true,
+                    textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 if (selectedType == PlaylistType.XTREAM) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = username,
-                            onValueChange = { username = it },
-                            label = { Text("Kullanıcı Adı") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            label = { Text("Şifre") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text("Kullanıcı Adı", fontSize = 11.sp) },
+                        singleLine = true,
+                        textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Şifre", fontSize = 11.sp) },
+                        singleLine = true,
+                        textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (errorText != null) {
+                    Text(
+                        text = errorText!!,
+                        color = pal.liveBadge,
+                        fontSize = 11.sp
+                    )
                 }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSave(effectiveName, selectedType, serverUrl, username, password) },
-                enabled = canSave,
+                onClick = {
+                    if (quickPasteText.isNotBlank() && serverUrl.isBlank()) {
+                        applyQuickText(quickPasteText)
+                        if (serverUrl.isBlank()) return@Button
+                    }
+                    if (serverUrl.isBlank()) {
+                        errorText = "Lütfen bir sunucu adresi veya liste bağlantısı girin."
+                        return@Button
+                    }
+                    if (selectedType == PlaylistType.XTREAM && (username.isBlank() || password.isBlank())) {
+                        errorText = "Xtream için kullanıcı adı ve şifre zorunludur."
+                        return@Button
+                    }
+                    val finalName = name.ifBlank {
+                        when (selectedType) {
+                            PlaylistType.XTREAM -> "Xtream Liste"
+                            PlaylistType.M3U -> "M3U8 Liste"
+                            PlaylistType.GITHUB -> "GitHub Liste"
+                        }
+                    }
+                    onSave(finalName, selectedType, serverUrl, username, password)
+                },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = pal.accentPrimary,
                     contentColor = pal.textPrimary
