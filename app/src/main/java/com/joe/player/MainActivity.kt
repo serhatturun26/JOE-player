@@ -1291,8 +1291,7 @@ object JoeCurrentCatalog2026 {
             id = "cur26_s2",
             title = "Maxton Hall - 3. Sezon",
             subtitle = "2026 • ★ 8.3 • Dram, Romantik",
-            group = "Aralık 2026 Diziler",
-            category = MediaCategory.SERIES,
+            group = MediaCategory.SERIES,
             isLive = false,
             year = "2026",
             rating = "8.3",
@@ -7017,14 +7016,12 @@ private fun parseQuickImportInput(raw: String, currentType: PlaylistType): Parse
         val baseServer = "${urlObj.protocol}://$hostPart$portPart"
 
         val queryMap = mutableMapOf<String, String>()
-        if (query.isNotBlank()) {
-            query.split("&").forEach { pair ->
-                val idx = pair.indexOf('=')
-                if (idx > 0) {
-                    val k = URLDecoder.decode(pair.substring(0, idx), "UTF-8").lowercase(Locale.ROOT)
-                    val v = URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
-                    queryMap[k] = v
-                }
+        query.split("&").forEach { pair ->
+            val idx = pair.indexOf('=')
+            if (idx > 0) {
+                val k = URLDecoder.decode(pair.substring(0, idx), "UTF-8").lowercase(Locale.ROOT)
+                val v = URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
+                queryMap[k] = v
             }
         }
         val qUser = queryMap["username"].orEmpty()
@@ -7040,49 +7037,43 @@ private fun parseQuickImportInput(raw: String, currentType: PlaylistType): Parse
         }
 
         val segments = path.trim('/').split("/").filter { it.isNotBlank() }
-        val lastSeg = segments.lastOrNull().orEmpty()
-        val lowerLast = lastSeg.lowercase(Locale.ROOT)
-        if (segments.size >= 2 && (lowerLast.endsWith(".m3u8") || lowerLast.endsWith(".m3u") || lowerLast.endsWith(".ts"))) {
-            val possibleUser = segments[segments.size - 2]
-            val possiblePass = if (segments.size >= 3) segments[segments.size - 3] else ""
-            if (possiblePass.isNotBlank() && !possiblePass.equals("live", ignoreCase = true) && !possiblePass.equals("movie", ignoreCase = true) && !possiblePass.equals("series", ignoreCase = true)) {
-                return ParsedQuickImport(
-                    type = PlaylistType.XTREAM,
-                    serverUrl = baseServer,
-                    username = possiblePass,
-                    password = possibleUser,
-                    suggestedName = hostPart.ifBlank { "Xtream Liste" }
-                )
-            }
+        if (segments.size >= 3 && (segments[0].equals("live", true) || segments[0].equals("movie", true) || segments[0].equals("series", true))) {
+            return ParsedQuickImport(
+                type = PlaylistType.XTREAM,
+                serverUrl = baseServer,
+                username = segments[1],
+                password = segments[2],
+                suggestedName = hostPart.ifBlank { "Xtream Liste" }
+            )
         }
-
-        return ParsedQuickImport(
-            type = if (currentType == PlaylistType.XTREAM) PlaylistType.M3U else currentType,
-            serverUrl = normalized,
-            suggestedName = lastSeg.ifBlank { hostPart }.ifBlank { "M3U8 Liste" }
-        )
     }
 
+    val inferredType = when {
+        currentType == PlaylistType.XTREAM -> PlaylistType.XTREAM
+        normalized.contains("github.com", ignoreCase = true) || normalized.contains("githubusercontent.com", ignoreCase = true) -> PlaylistType.GITHUB
+        else -> PlaylistType.M3U
+    }
     return ParsedQuickImport(
-        type = currentType,
+        type = inferredType,
         serverUrl = normalized,
-        suggestedName = "Yeni Liste"
+        suggestedName = normalized.substringAfterLast('/').substringBefore('?').take(24).ifBlank { "Yeni Liste" }
     )
 }
 
 @Composable
 private fun AddPlaylistDialog(
     onDismiss: () -> Unit,
-    onSave: (name: String, type: PlaylistType, url: String, user: String, pass: String) -> Unit
+    onSave: (name: String, type: PlaylistType, url: String, username: String, password: String) -> Unit
 ) {
     val pal = LocalJoePalette.current
     val context = LocalContext.current
+
     var name by remember { mutableStateOf("") }
     var selectedType by remember { mutableStateOf(PlaylistType.XTREAM) }
+    var quickInput by remember { mutableStateOf("") }
     var serverUrl by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var quickImportText by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -7090,36 +7081,34 @@ private fun AddPlaylistDialog(
     ) { uri ->
         if (uri != null) {
             runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            }
-            val fileContent = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            }.getOrNull()
+                val displayName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx >= 0 && cursor.moveToFirst()) cursor.getString(nameIdx) else null
+                } ?: "Yerel M3U8 Liste"
 
-            if (!fileContent.isNullOrBlank()) {
-                val cachedFile = File(context.cacheDir, "picked_${System.currentTimeMillis()}.m3u8")
-                cachedFile.writeText(fileContent, StandardCharsets.UTF_8)
-                selectedType = PlaylistType.M3U
-                serverUrl = cachedFile.absolutePath
-                if (name.isBlank()) {
-                    name = uri.lastPathSegment
-                        ?.substringAfterLast('/')
-                        ?.substringAfterLast(':')
-                        ?.ifBlank { "Yerel M3U8 Dosyası" }
-                        ?: "Yerel M3U8 Dosyası"
+                val content = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (content.isBlank()) {
+                    errorText = "Seçilen dosya boş veya okunamadı."
+                } else {
+                    val outFile = File(context.cacheDir, "picked_${System.currentTimeMillis()}.m3u8")
+                    outFile.writeText(content, StandardCharsets.UTF_8)
+                    selectedType = PlaylistType.M3U
+                    serverUrl = outFile.absolutePath
+                    quickInput = outFile.absolutePath
+                    if (name.isBlank()) {
+                        name = displayName.substringBeforeLast('.').ifBlank { "Yerel M3U8 Liste" }
+                    }
+                    errorText = null
                 }
-                errorText = null
-            } else {
-                errorText = "Seçilen dosya okunamadı."
+            }.onFailure { e ->
+                errorText = "Dosya açılamadı: ${e.message ?: "Bilinmeyen hata"}"
             }
         }
     }
 
-    fun applyQuickImport(rawText: String) {
-        val parsed = parseQuickImportInput(rawText, selectedType)
+    fun applyQuickPaste(raw: String) {
+        quickInput = raw
+        val parsed = parseQuickImportInput(raw, selectedType)
         if (parsed != null) {
             selectedType = parsed.type
             serverUrl = parsed.serverUrl
@@ -7132,24 +7121,14 @@ private fun AddPlaylistDialog(
         }
     }
 
-    fun pasteFromClipboardInto(targetField: String) {
+    fun pasteFromClipboard() {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-        if (clip.isBlank()) {
-            errorText = "Panoda yapıştırılacak metin bulunamadı."
-            return
+        val clipText = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+        if (clipText.isBlank()) {
+            errorText = "Panoda yapıştırılacak bağlantı veya metin bulunamadı."
+        } else {
+            applyQuickPaste(clipText)
         }
-        when (targetField) {
-            "quick" -> {
-                quickImportText = clip
-                applyQuickImport(clip)
-            }
-            "server" -> serverUrl = clip.trim()
-            "user" -> username = clip.trim()
-            "pass" -> password = clip.trim()
-            "name" -> name = clip.trim()
-        }
-        errorText = null
     }
 
     AlertDialog(
@@ -7158,39 +7137,77 @@ private fun AddPlaylistDialog(
         titleContentColor = pal.textPrimary,
         textContentColor = pal.textSecondary,
         title = {
-            Text(
-                text = "Liste Ekle (Xtream / M3U / M3U8 / Dosya)",
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Liste Ekle", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = { pasteFromClipboard() },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentPaste,
+                            contentDescription = null,
+                            tint = pal.accentBright,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Yapıştır", color = pal.textPrimary, fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            filePickerLauncher.launch(arrayOf("*/*"))
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileOpen,
+                            contentDescription = null,
+                            tint = pal.accentBright,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("M3U8 Dosya", color = pal.textPrimary, fontSize = 11.sp)
+                    }
+                }
+            }
         },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 310.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(PlaylistType.XTREAM, PlaylistType.M3U).forEach { type ->
-                        val isSelected = selectedType == type
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PlaylistType.entries.forEach { t ->
+                        val active = selectedType == t
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (isSelected) pal.accentPrimary else pal.surface)
-                                .border(1.dp, pal.borderMuted, RoundedCornerShape(8.dp))
-                                .clickable { selectedType = type }
-                                .padding(vertical = 8.dp),
+                                .background(if (active) pal.accentPrimary.copy(alpha = 0.25f) else pal.surface)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (active) pal.accentBright else pal.borderMuted,
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                                .clickable { selectedType = t }
+                                .padding(vertical = 7.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (type == PlaylistType.XTREAM) "Xtream Codes" else "M3U / M3U8 / Dosya",
-                                color = if (isSelected) Color.White else pal.textPrimary,
+                                text = when (t) {
+                                    PlaylistType.XTREAM -> "Xtream"
+                                    PlaylistType.M3U -> "M3U / M3U8"
+                                    PlaylistType.GITHUB -> "GitHub"
+                                },
+                                color = if (active) pal.accentBright else pal.textPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
@@ -7199,177 +7216,69 @@ private fun AddPlaylistDialog(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    OutlinedTextField(
-                        value = quickImportText,
-                        onValueChange = { quickImportText = it },
-                        singleLine = true,
-                        label = { Text("Hızlı Yapıştır (URL / Xtream Link)") },
-                        placeholder = { Text("http://...:8080 veya m3u8 linki") },
-                        textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = { pasteFromClipboardInto("quick") },
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentPaste,
-                            contentDescription = "Yapıştır",
-                            tint = pal.accentBright,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    TextButton(
-                        onClick = { applyQuickImport(quickImportText) },
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text("Ayır", color = pal.accentBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
+                OutlinedTextField(
+                    value = quickInput,
+                    onValueChange = { applyQuickPaste(it) },
+                    label = { Text("Hızlı Bağlantı / URL Yapıştır", fontSize = 11.sp) },
+                    placeholder = { Text("Xtream URL, M3U8 linki veya dosya yolu", fontSize = 11.sp) },
+                    singleLine = true,
+                    textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        singleLine = true,
-                        label = { Text("Liste Adı") },
-                        placeholder = { Text("Örn: Ev TV") },
-                        textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = { pasteFromClipboardInto("name") },
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentPaste,
-                            contentDescription = "Ad Yapıştır",
-                            tint = pal.accentBright,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Liste Adı", fontSize = 11.sp) },
+                    singleLine = true,
+                    textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    OutlinedTextField(
-                        value = serverUrl,
-                        onValueChange = { serverUrl = it },
-                        singleLine = true,
-                        label = {
-                            Text(
-                                if (selectedType == PlaylistType.XTREAM) "Sunucu URL"
-                                else "M3U / M3U8 Bağlantısı veya Dosya Yolu"
-                            )
-                        },
-                        placeholder = {
-                            Text(
-                                if (selectedType == PlaylistType.XTREAM) "http://sunucu:8080"
-                                else "https://.../liste.m3u8"
-                            )
-                        },
-                        textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = { pasteFromClipboardInto("server") },
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentPaste,
-                            contentDescription = "URL Yapıştır",
-                            tint = pal.accentBright,
-                            modifier = Modifier.size(18.dp)
+                OutlinedTextField(
+                    value = serverUrl,
+                    onValueChange = {
+                        serverUrl = it
+                        if (quickInput.isBlank()) quickInput = it
+                    },
+                    label = {
+                        Text(
+                            text = if (selectedType == PlaylistType.XTREAM) "Sunucu URL (ör. http://host:8080)" else "M3U / M3U8 URL veya Dosya",
+                            fontSize = 11.sp
                         )
-                    }
-                    if (selectedType == PlaylistType.M3U) {
-                        IconButton(
-                            onClick = {
-                                filePickerLauncher.launch(arrayOf("*/*"))
-                            },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FileOpen,
-                                contentDescription = "Dosya Seç",
-                                tint = pal.accentBright,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
+                    },
+                    singleLine = true,
+                    textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 if (selectedType == PlaylistType.XTREAM) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = username,
                             onValueChange = { username = it },
+                            label = { Text("Kullanıcı", fontSize = 11.sp) },
                             singleLine = true,
-                            label = { Text("Kullanıcı Adı") },
                             textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
                             modifier = Modifier.weight(1f)
                         )
-                        IconButton(
-                            onClick = { pasteFromClipboardInto("user") },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ContentPaste,
-                                contentDescription = "Kullanıcı Yapıştır",
-                                tint = pal.accentBright,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
                         OutlinedTextField(
                             value = password,
                             onValueChange = { password = it },
+                            label = { Text("Şifre", fontSize = 11.sp) },
                             singleLine = true,
-                            label = { Text("Şifre") },
                             textStyle = LocalTextStyle.current.copy(color = pal.textPrimary, fontSize = 12.sp),
                             modifier = Modifier.weight(1f)
                         )
-                        IconButton(
-                            onClick = { pasteFromClipboardInto("pass") },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ContentPaste,
-                                contentDescription = "Şifre Yapıştır",
-                                tint = pal.accentBright,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
                     }
                 }
 
-                errorText?.let {
+                errorText?.let { err ->
                     Text(
-                        text = it,
+                        text = err,
                         color = pal.liveBadge,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -7377,23 +7286,19 @@ private fun AddPlaylistDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val effectiveRaw = if (serverUrl.isBlank() && quickImportText.isNotBlank()) {
-                        applyQuickImport(quickImportText)
-                        serverUrl
-                    } else {
-                        serverUrl
+                    val finalUrl = serverUrl.trim().ifBlank { quickInput.trim() }
+                    if (finalUrl.isBlank()) {
+                        errorText = "Lütfen sunucu bağlantısı veya M3U8 dosyası girin."
+                        return@Button
                     }
-                    val finalName = name.ifBlank {
-                        if (selectedType == PlaylistType.XTREAM) "Xtream Liste" else "M3U8 Liste"
+                    if (selectedType == PlaylistType.XTREAM && (username.isBlank() || password.isBlank())) {
+                        errorText = "Xtream listesi için kullanıcı adı ve şifre gereklidir."
+                        return@Button
                     }
-                    when {
-                        effectiveRaw.isBlank() -> errorText = "Lütfen sunucu veya M3U/M3U8 bağlantısı girin ya da dosya seçin."
-                        selectedType == PlaylistType.XTREAM && (username.isBlank() || password.isBlank()) ->
-                            errorText = "Xtream için kullanıcı adı ve şifre gereklidir."
-                        else -> {
-                            onSave(finalName, selectedType, effectiveRaw, username, password)
-                        }
+                    val finalName = name.trim().ifBlank {
+                        parseQuickImportInput(finalUrl, selectedType)?.suggestedName ?: "Yeni Liste"
                     }
+                    onSave(finalName, selectedType, finalUrl, username, password)
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = pal.accentPrimary,
