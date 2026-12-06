@@ -11,6 +11,7 @@ jobs:
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -38,19 +39,10 @@ jobs:
           python3 - << 'EOF'
           import os
           import re
+          import shutil
           import struct
           import zlib
 
-          res_dirs = [
-              "app/src/main/res/mipmap-mdpi",
-              "app/src/main/res/mipmap-hdpi",
-              "app/src/main/res/mipmap-xhdpi",
-              "app/src/main/res/mipmap-xxhdpi",
-              "app/src/main/res/mipmap-xxxhdpi",
-              "app/src/main/res/drawable"
-          ]
-
-          # 5x7 piksel blok font (J, O, E harfleri)
           GLYPHS = {
               'J': [
                   "00111",
@@ -113,7 +105,6 @@ jobs:
                       idx = (y * size + x) * 4
                       buf[idx:idx + 4] = bytes(col)
 
-              # Dış çerçeve
               border = max(2, size // 28)
               pad = max(4, size // 10)
               for t in range(border):
@@ -124,7 +115,6 @@ jobs:
                       set_px(pad + t, y, fg)
                       set_px(size - pad - 1 - t, y, fg)
 
-              # Ortada "JOE" çizimi
               word = "JOE"
               scale = max(2, size // 28)
               glyph_w = 5 * scale
@@ -148,19 +138,45 @@ jobs:
 
               return buf
 
-          for d in res_dirs:
+          anydpi_dir = "app/src/main/res/mipmap-anydpi-v26"
+          if os.path.exists(anydpi_dir):
+              shutil.rmtree(anydpi_dir)
+
+          densities = {
+              "app/src/main/res/mipmap-mdpi": 48,
+              "app/src/main/res/mipmap-hdpi": 72,
+              "app/src/main/res/mipmap-xhdpi": 96,
+              "app/src/main/res/mipmap-xxhdpi": 144,
+              "app/src/main/res/mipmap-xxxhdpi": 192,
+          }
+
+          for d, sz in densities.items():
               os.makedirs(d, exist_ok=True)
-              sz = 256 if d.endswith("drawable") else 192
               pixels = make_joe_icon(sz)
-              for fname in ["ic_launcher.png", "ic_launcher_round.png", "joe_splash_logo.png"]:
+              for fname in ["ic_launcher.png", "ic_launcher_round.png"]:
                   write_png_rgba(os.path.join(d, fname), sz, sz, pixels)
+
+          drawable_dir = "app/src/main/res/drawable"
+          os.makedirs(drawable_dir, exist_ok=True)
+          write_png_rgba(os.path.join(drawable_dir, "joe_splash_logo.png"), 256, 256, make_joe_icon(256))
+
+          base_values_dir = "app/src/main/res/values"
+          os.makedirs(base_values_dir, exist_ok=True)
+          with open(os.path.join(base_values_dir, "joe_theme.xml"), "w", encoding="utf-8") as f:
+              f.write("""<?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="Theme.JoeSplash" parent="android:Theme.DeviceDefault.NoActionBar">
+                  <item name="android:windowBackground">@drawable/joe_splash_logo</item>
+              </style>
+          </resources>
+          """)
 
           v31_dir = "app/src/main/res/values-v31"
           os.makedirs(v31_dir, exist_ok=True)
-          with open(os.path.join(v31_dir, "styles.xml"), "w", encoding="utf-8") as f:
+          with open(os.path.join(v31_dir, "joe_theme.xml"), "w", encoding="utf-8") as f:
               f.write("""<?xml version="1.0" encoding="utf-8"?>
           <resources>
-              <style name="Theme.JoeSplash" parent="android:Theme.Material.Light.NoActionBar">
+              <style name="Theme.JoeSplash" parent="android:Theme.DeviceDefault.NoActionBar">
                   <item name="android:windowSplashScreenBackground">#140E0E</item>
                   <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
                   <item name="android:windowSplashScreenIconBackgroundColor">#E50914</item>
@@ -175,21 +191,18 @@ jobs:
 
               def patch_app_tag(m):
                   tag = m.group(0)
-                  if "android:icon=" in tag:
-                      tag = re.sub(r'android:icon="[^"]*"', 'android:icon="@mipmap/ic_launcher"', tag)
-                  else:
-                      tag = tag.replace("<application", '<application android:icon="@mipmap/ic_launcher"', 1)
-                  if "android:roundIcon=" in tag:
-                      tag = re.sub(r'android:roundIcon="[^"]*"', 'android:roundIcon="@mipmap/ic_launcher_round"', tag)
-                  else:
-                      tag = tag.replace("<application", '<application android:roundIcon="@mipmap/ic_launcher_round"', 1)
-                  if "android:label=" in tag:
-                      tag = re.sub(r'android:label="[^"]*"', 'android:label="JOE"', tag)
-                  else:
-                      tag = tag.replace("<application", '<application android:label="JOE"', 1)
+                  for attr, val in [
+                      ("android:icon", "@mipmap/ic_launcher"),
+                      ("android:roundIcon", "@mipmap/ic_launcher_round"),
+                      ("android:label", "JOE Player"),
+                  ]:
+                      if f"{attr}=" in tag:
+                          tag = re.sub(rf'{attr}="[^"]*"', f'{attr}="{val}"', tag)
+                      else:
+                          tag = tag.replace("<application", f'<application {attr}="{val}"', 1)
                   return tag
 
-              xml = re.sub(r"<application\b[^>]*>", patch_app_tag, xml, count=1)
+              xml = re.sub(r"<application\b[^>]*>", patch_app_tag, xml, count=1, flags=re.DOTALL)
 
               def patch_main_activity(m):
                   tag = m.group(0)
@@ -197,7 +210,7 @@ jobs:
                       return re.sub(r'android:theme="[^"]*"', 'android:theme="@style/Theme.JoeSplash"', tag)
                   return tag.replace("<activity", '<activity android:theme="@style/Theme.JoeSplash"', 1)
 
-              xml = re.sub(r"<activity\b[^>]*MainActivity[^>]*>", patch_main_activity, xml, count=1)
+              xml = re.sub(r"<activity\b[^>]*MainActivity[^>]*>", patch_main_activity, xml, count=1, flags=re.DOTALL)
 
               with open(manifest_path, "w", encoding="utf-8") as mf:
                   mf.write(xml)
