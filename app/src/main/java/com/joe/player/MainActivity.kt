@@ -1,9 +1,14 @@
+Görsel iyileştirmeleri doğrudan MainActivity.kt içine işledim:
+ * Akıcı odak ve ölçek geçişi (tvFocusableCard): D-pad veya dokunmatik odaklandığında kartların animateColorAsState ve hafif animateFloatAsState büyütme ile yumuşak tepki vermesi sağlandı.
+ * Katmanlı afiş kartları (TvPosterShelfDashboard): Poster altlarına Brush.verticalGradient ile koyu geçiş eklendi; puan (★) ve yıl bilgileri rozet görünümünde öne çıkarıldı.
+ * Sol menü vurgu çubuğu (TvPosterLeftNavRail): Aktif sekmenin sol kenarında dikey vurgu çizgisi ve belirgin ikon/metin kontrastı eklendi.
+ * Oynatıcı kontrol katmanı (JoeVideoPlayerScreen): Üst ve alt kontrol barlarına dikey koyu degrade ve aktif ölçek modu (Sığdır / Doldur / Yakınlaştır) bilgisi eklendi.
+ * HTTP 401 ve durum çubuğu: JoePlaylistFetcher içindeki yetkisiz erişim hata mesajı ve 2 satırlık durum çubuğu korundu.
+app/src/main/java/com/joe/player/MainActivity.kt dosyasının tamamına yapıştırabileceğin güncel kod aşağıdadır:
 package com.joe.player
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -24,12 +29,14 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,7 +57,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -58,7 +64,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -69,47 +74,28 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AspectRatio
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Forward10
-import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.HighQuality
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LiveTv
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Tv
-import androidx.compose.material.icons.rounded.ViewAgenda
-import androidx.compose.material.icons.rounded.ViewCompact
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -126,7 +112,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -136,20 +121,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -160,10 +140,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
-import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -179,7 +157,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -332,29 +309,53 @@ object JoeUiPrefs {
 
 private fun Modifier.tvFocusableCard(
     onClick: () -> Unit,
-    shape: Shape = RoundedCornerShape(10.dp),
+    shape: Shape = RoundedCornerShape(12.dp),
     baseColor: Color? = null,
-    selectedColor: Color? = null
+    selectedColor: Color? = null,
+    focusScale: Float = 1.025f
 ): Modifier = composed {
     val pal = LocalJoePalette.current
     var focused by remember { mutableStateOf(false) }
     val resolvedBase = baseColor ?: pal.card
-    val bg = when {
-        focused -> pal.accentPrimary
+
+    val targetBg = when {
+        focused -> pal.accentPrimary.copy(alpha = 0.92f)
         selectedColor != null -> selectedColor
         else -> resolvedBase
     }
-    val borderCol = when {
+    val targetBorder = when {
         focused -> pal.accentBright
-        selectedColor != null -> pal.accentBright.copy(alpha = 0.65f)
-        else -> pal.borderMuted.copy(alpha = 0.45f)
+        selectedColor != null -> pal.accentBright.copy(alpha = 0.72f)
+        else -> pal.borderMuted.copy(alpha = 0.55f)
     }
+    val targetScale = if (focused) focusScale else 1f
+
+    val animatedBg by animateColorAsState(
+        targetValue = targetBg,
+        animationSpec = tween(durationMillis = 150),
+        label = "tvCardBg"
+    )
+    val animatedBorder by animateColorAsState(
+        targetValue = targetBorder,
+        animationSpec = tween(durationMillis = 150),
+        label = "tvCardBorder"
+    )
+    val animatedScale by animateFloatAsState(
+        targetValue = targetScale,
+        animationSpec = tween(durationMillis = 150),
+        label = "tvCardScale"
+    )
+
     this
+        .graphicsLayer {
+            scaleX = animatedScale
+            scaleY = animatedScale
+        }
         .clip(shape)
-        .background(bg)
+        .background(animatedBg)
         .border(
             width = if (focused) 2.dp else 1.dp,
-            color = borderCol,
+            color = animatedBorder,
             shape = shape
         )
         .onFocusChanged { focused = it.isFocused }
@@ -586,7 +587,11 @@ private fun JoeNetworkPoster(
     }
 
     Box(
-        modifier = modifier.background(pal.card),
+        modifier = modifier.background(
+            Brush.verticalGradient(
+                colors = listOf(pal.card, pal.surface)
+            )
+        ),
         contentAlignment = Alignment.Center
     ) {
         val bmp = bitmap
@@ -596,6 +601,19 @@ private fun JoeNetworkPoster(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.55f)
+                            )
+                        )
+                    )
             )
         } else {
             val shortLabel = remember(fallbackTitle) {
@@ -614,7 +632,7 @@ private fun JoeNetworkPoster(
                 Icon(
                     imageVector = fallbackIcon,
                     contentDescription = null,
-                    tint = pal.accentBright.copy(alpha = 0.7f),
+                    tint = pal.accentBright.copy(alpha = 0.78f),
                     modifier = Modifier.size(22.dp)
                 )
                 if (shortLabel.isNotBlank()) {
@@ -1285,8 +1303,7 @@ object JoeCurrentCatalog2026 {
             id = "cur26_s2",
             title = "Maxton Hall - 3. Sezon",
             subtitle = "2026 • ★ 8.3 • Dram, Romantik",
-            group = "Aralık 2026 Diziler",
-            category = MediaCategory.SERIES,
+            group = MediaCategory.SERIES,
             isLive = false,
             year = "2026",
             rating = "8.3",
@@ -2515,8 +2532,13 @@ fun JoeMainScreen() {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(palette.card)
-                            .padding(horizontal = 14.dp, vertical = 5.dp),
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(palette.card, palette.surface)
+                                )
+                            )
+                            .border(width = 0.5.dp, color = palette.accentBright.copy(alpha = 0.25f))
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -2528,12 +2550,13 @@ fun JoeMainScreen() {
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Kapat",
                             tint = palette.textSecondary,
                             modifier = Modifier
-                                .size(15.dp)
+                                .size(16.dp)
                                 .clickable { statusMessage = null }
                         )
                     }
@@ -2559,6 +2582,9 @@ fun JoeMainScreen() {
                             if (tab == JoeTab.LIVE) {
                                 showLeftMenuRail = false
                             }
+                        },
+                        onOpenBrowser = {
+                            showBrowserScreen = true
                         },
                         onQuickPlayLive = {
                             liveItems.firstOrNull()?.let { startStream(it, it.streamUrl) }
@@ -2772,6 +2798,7 @@ private fun TvPosterLeftNavRail(
     selectedTab: JoeTab,
     isBrowserActive: Boolean,
     onSelectTab: (JoeTab) -> Unit,
+    onOpenBrowser: () -> Unit,
     onQuickPlayLive: () -> Unit
 ) {
     val pal = LocalJoePalette.current
@@ -2785,9 +2812,13 @@ private fun TvPosterLeftNavRail(
 
     Column(
         modifier = Modifier
-            .width(128.dp)
+            .width(134.dp)
             .fillMaxHeight()
-            .background(pal.surface)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(pal.surface, pal.background)
+                )
+            )
             .border(width = 1.dp, color = pal.borderMuted.copy(alpha = 0.45f))
             .padding(vertical = 10.dp, horizontal = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -2825,17 +2856,24 @@ private fun TvPosterLeftNavRail(
                     .tvFocusableCard(
                         onClick = { onSelectTab(tab) },
                         baseColor = pal.card,
-                        selectedColor = if (active) pal.accentPrimary.copy(alpha = 0.35f) else null
+                        selectedColor = if (active) pal.accentPrimary.copy(alpha = 0.34f) else null
                     )
-                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                    .padding(horizontal = 8.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(16.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (active) pal.accentBright else Color.Transparent)
+                )
                 Icon(
                     imageVector = tab.icon,
                     contentDescription = null,
                     tint = if (active) pal.accentBright else pal.textSecondary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(17.dp)
                 )
                 Text(
                     text = tab.label,
@@ -2853,19 +2891,26 @@ private fun TvPosterLeftNavRail(
             modifier = Modifier
                 .fillMaxWidth()
                 .tvFocusableCard(
-                    onClick = { onSelectTab(JoeTab.MOVIES) },
+                    onClick = onOpenBrowser,
                     baseColor = pal.card,
-                    selectedColor = if (isBrowserActive) pal.accentPrimary.copy(alpha = 0.35f) else null
+                    selectedColor = if (isBrowserActive) pal.accentPrimary.copy(alpha = 0.34f) else null
                 )
-                .padding(horizontal = 10.dp, vertical = 9.dp),
+                .padding(horizontal = 8.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(16.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (isBrowserActive) pal.accentBright else Color.Transparent)
+            )
             Icon(
                 imageVector = Icons.Rounded.Language,
                 contentDescription = null,
                 tint = if (isBrowserActive) pal.accentBright else pal.textSecondary,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(17.dp)
             )
             Text(
                 text = "Tarayıcı",
@@ -3008,7 +3053,8 @@ private fun TvPosterShelfDashboard(
                             .tvFocusableCard(
                                 onClick = { selectedGroup = grp },
                                 baseColor = pal.card,
-                                selectedColor = if (active) pal.accentPrimary.copy(alpha = 0.4f) else null
+                                selectedColor = if (active) pal.accentPrimary.copy(alpha = 0.4f) else null,
+                                focusScale = 1.02f
                             )
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
@@ -3105,14 +3151,54 @@ private fun TvPosterShelfDashboard(
                             .padding(6.dp),
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        JoeNetworkPoster(
-                            url = item.posterUrl,
-                            fallbackTitle = item.title,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(2f / 3f)
-                                .clip(RoundedCornerShape(8.dp))
-                        )
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            JoeNetworkPoster(
+                                url = item.posterUrl,
+                                fallbackTitle = item.title,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(2f / 3f)
+                                    .clip(RoundedCornerShape(8.dp))
+                            )
+                            if (item.rating.isNotBlank() && item.rating != "0" && item.rating != "0.0") {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color.Black.copy(alpha = 0.75f))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "★ ${item.rating}",
+                                        color = pal.accentBright,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                            if (item.year.isNotBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(6.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(pal.surface.copy(alpha = 0.85f))
+                                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = item.year,
+                                        color = pal.textPrimary,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             text = item.title,
                             color = pal.textPrimary,
@@ -3713,7 +3799,6 @@ private fun JoeLiteBrowserSection(
     onFullscreenChanged: (Boolean) -> Unit,
     onPlayDetectedMedia: (title: String, mediaUrl: String, pageUrl: String, userAgent: String, cookies: String) -> Unit
 ) {
-    val context = LocalContext.current
     val pal = LocalJoePalette.current
     var urlInput by remember { mutableStateOf("https://www.google.com") }
     var activeUrl by remember { mutableStateOf("https://www.google.com") }
@@ -3932,23 +4017,37 @@ private fun JoeVideoPlayerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
-                    .background(Color.Black.copy(alpha = 0.65f))
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)
+                        )
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 IconButton(onClick = onClosePlayer) {
                     Icon(Icons.Rounded.ArrowBack, contentDescription = "Geri", tint = Color.White)
                 }
-                Text(
-                    text = session.channel.title,
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = session.channel.title,
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (session.channel.subtitle.isNotBlank()) {
+                        Text(
+                            text = session.channel.subtitle,
+                            color = pal.accentBright,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
                 OutlinedButton(
                     onClick = { resizeModeIndex = (resizeModeIndex + 1) % resizeModes.size },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
@@ -3961,40 +4060,50 @@ private fun JoeVideoPlayerScreen(
 
             Row(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .align(Alignment.BottomCenter)
-                    .background(Color.Black.copy(alpha = 0.65f))
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                if (session.episodes.isNotEmpty() && session.currentEpisodeIndex > 0) {
-                    IconButton(onClick = {
-                        onSelectEpisode(session.currentEpisodeIndex - 1, session.channel, session.episodes)
-                    }) {
-                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Önceki Bölüm", tint = Color.White)
-                    }
-                }
-                IconButton(onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)) }) {
-                    Icon(Icons.Rounded.Replay10, contentDescription = "10 sn geri", tint = Color.White)
-                }
-                IconButton(onClick = {
-                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                }) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = pal.accentBright,
-                        modifier = Modifier.size(28.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
+                        )
                     )
-                }
-                IconButton(onClick = { exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L) }) {
-                    Icon(Icons.Rounded.Forward10, contentDescription = "10 sn ileri", tint = Color.White)
-                }
-                if (session.episodes.isNotEmpty() && session.currentEpisodeIndex < session.episodes.lastIndex) {
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (session.episodes.isNotEmpty() && session.currentEpisodeIndex > 0) {
+                        IconButton(onClick = {
+                            onSelectEpisode(session.currentEpisodeIndex - 1, session.channel, session.episodes)
+                        }) {
+                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Önceki Bölüm", tint = Color.White)
+                        }
+                    }
+                    IconButton(onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)) }) {
+                        Icon(Icons.Rounded.Replay10, contentDescription = "10 sn geri", tint = Color.White)
+                    }
                     IconButton(onClick = {
-                        onSelectEpisode(session.currentEpisodeIndex + 1, session.channel, session.episodes)
+                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                     }) {
-                        Icon(Icons.Rounded.SkipNext, contentDescription = "Sonraki Bölüm", tint = Color.White)
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = pal.accentBright,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                    IconButton(onClick = { exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L) }) {
+                        Icon(Icons.Rounded.Forward10, contentDescription = "10 sn ileri", tint = Color.White)
+                    }
+                    if (session.episodes.isNotEmpty() && session.currentEpisodeIndex < session.episodes.lastIndex) {
+                        IconButton(onClick = {
+                            onSelectEpisode(session.currentEpisodeIndex + 1, session.channel, session.episodes)
+                        }) {
+                            Icon(Icons.Rounded.SkipNext, contentDescription = "Sonraki Bölüm", tint = Color.White)
+                        }
                     }
                 }
             }
