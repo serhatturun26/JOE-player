@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,22 +68,22 @@ fun MainScreen(
 ) {
     val scope = rememberCoroutineScope()
 
-    var credentials by remember { mutableStateOf(initialCredentials) }
-    var serverInput by remember { mutableStateOf(initialCredentials?.serverUrl ?: "") }
-    var userInput by remember { mutableStateOf(initialCredentials?.username ?: "") }
-    var passInput by remember { mutableStateOf(initialCredentials?.password ?: "") }
+    var credentials by remember { mutableStateOf<XtreamCredentials?>(initialCredentials) }
+    var serverInput by remember { mutableStateOf(initialCredentials?.serverUrl.orEmpty()) }
+    var userInput by remember { mutableStateOf(initialCredentials?.username.orEmpty()) }
+    var passInput by remember { mutableStateOf(initialCredentials?.password.orEmpty()) }
     var showLogin by remember { mutableStateOf(initialCredentials == null) }
 
     var activeTab by remember { mutableStateOf(SectionTab.LIVE) }
     var searchQuery by remember { mutableStateOf("") }
     var statusMessage by remember {
-        mutableStateOf(
+        mutableStateOf<String?>(
             if (initialCredentials == null) "Xtream hesabı girilmemiş. Hesap bilgilerini girip bağlan."
             else "Sunucuya bağlanılıyor..."
         )
     }
 
-    var favorites by remember { mutableStateOf(prefs.getFavorites()) }
+    var favorites by remember { mutableStateOf<Set<Int>>(prefs.getFavorites()) }
 
     var liveCategories by remember { mutableStateOf<List<LiveCategory>>(emptyList()) }
     var liveStreams by remember { mutableStateOf<List<LiveStream>>(emptyList()) }
@@ -101,7 +102,7 @@ fun MainScreen(
     var selectedSeriesCategoryId by remember { mutableStateOf<String?>(null) }
     var activeSeriesTitle by remember { mutableStateOf<String?>(null) }
     var episodesBySeason by remember { mutableStateOf>>(emptyMap()) }
-    var selectedSeason by remember { mutableStateOf(1) }
+    var selectedSeason by remember { mutableIntStateOf(1) }
     var selectedEpisodeTitle by remember { mutableStateOf("") }
     var selectedEpisodeUrl by remember { mutableStateOf("") }
 
@@ -159,10 +160,10 @@ fun MainScreen(
 
     LaunchedEffect(api, selectedLiveStream?.streamId) {
         val streamId = selectedLiveStream?.streamId
-        if (api != null && streamId != null) {
-            currentEpg = api.getShortEpg(streamId, limit = 2)
+        currentEpg = if (api != null && streamId != null) {
+            api.getShortEpg(streamId, limit = 2)
         } else {
-            currentEpg = emptyList()
+            emptyList()
         }
     }
 
@@ -189,28 +190,29 @@ fun MainScreen(
                 )
                 OutlinedTextField(
                     value = serverInput,
-                    onValueChange = { serverInput = it },
+                    onValueChange = { newValue: String -> serverInput = newValue },
                     label = { Text("Sunucu URL (http://...:8080)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = userInput,
-                    onValueChange = { userInput = it },
+                    onValueChange = { newValue: String -> userInput = newValue },
                     label = { Text("Kullanıcı Adı") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = passInput,
-                    onValueChange = { passInput = it },
+                    onValueChange = { newValue: String -> passInput = newValue },
                     label = { Text("Şifre") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (statusMessage != null) {
-                    Text(text = statusMessage!!, color = Color(0xFFFF6B6B), fontSize = 13.sp)
+                val currentStatus = statusMessage
+                if (currentStatus != null) {
+                    Text(text = currentStatus, color = Color(0xFFFF6B6B), fontSize = 13.sp)
                 }
                 Button(
                     onClick = {
@@ -231,12 +233,12 @@ fun MainScreen(
     }
 
     val activePlayUrl = when (activeTab) {
-        SectionTab.LIVE, SectionTab.FAVORITES -> selectedLiveStream?.let { api.buildLiveStreamUrl(it.streamId) } ?: ""
+        SectionTab.LIVE, SectionTab.FAVORITES -> selectedLiveStream?.let { api.buildLiveStreamUrl(it.streamId) }.orEmpty()
         SectionTab.VOD -> selectedVodUrl
         SectionTab.SERIES -> selectedEpisodeUrl
     }
     val activePlayTitle = when (activeTab) {
-        SectionTab.LIVE, SectionTab.FAVORITES -> selectedLiveStream?.name ?: ""
+        SectionTab.LIVE, SectionTab.FAVORITES -> selectedLiveStream?.name.orEmpty()
         SectionTab.VOD -> selectedVodTitle
         SectionTab.SERIES -> selectedEpisodeTitle
     }
@@ -319,7 +321,7 @@ fun MainScreen(
                 ) {
                     OutlinedTextField(
                         value = searchQuery,
-                        onValueChange = { searchQuery = it },
+                        onValueChange = { newValue: String -> searchQuery = newValue },
                         placeholder = { Text("Ara...", fontSize = 13.sp) },
                         singleLine = true,
                         modifier = Modifier.width(180.dp)
@@ -336,9 +338,10 @@ fun MainScreen(
                 }
             }
 
-            if (statusMessage != null) {
+            val currentStatus = statusMessage
+            if (currentStatus != null) {
                 Text(
-                    text = statusMessage!!,
+                    text = currentStatus,
                     color = Color(0xFF00E5FF),
                     fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
@@ -493,9 +496,10 @@ fun MainScreen(
                                             statusMessage = "Bölümler yükleniyor..."
                                             runCatching {
                                                 val info = api.getSeriesInfo(item.seriesId)
-                                                val grouped = info.episodes.orEmpty().mapKeys { (k, _) ->
-                                                    k.toIntOrNull() ?: 1
-                                                }.toSortedMap()
+                                                val grouped: Map<Int, List<EpisodeItem>> = info.episodes
+                                                    .orEmpty()
+                                                    .mapKeys { (k, _) -> k.toIntOrNull() ?: 1 }
+                                                    .toSortedMap()
                                                 episodesBySeason = grouped
                                                 selectedSeason = grouped.keys.firstOrNull() ?: 1
                                                 activeSeriesTitle = item.name
@@ -559,8 +563,11 @@ fun MainScreen(
             }
         }
 
-        // Dizi Sezon & Bölüm Seçici
-        if (activeSeriesTitle != null && episodesBySeason.isNotEmpty()) {
+        val currentSeriesTitle = activeSeriesTitle
+        val seasonsList: List<Int> = episodesBySeason.keys.sorted()
+        val seasonEpisodes: List<EpisodeItem> = episodesBySeason[selectedSeason].orEmpty()
+
+        if (currentSeriesTitle != null && seasonsList.isNotEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -584,7 +591,7 @@ fun MainScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = activeSeriesTitle!!,
+                            text = currentSeriesTitle,
                             color = Color.White,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
@@ -602,7 +609,7 @@ fun MainScreen(
                     }
 
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(episodesBySeason.keys.toList()) { seasonNum ->
+                        items(seasonsList) { seasonNum: Int ->
                             val isSelected = seasonNum == selectedSeason
                             Box(
                                 modifier = Modifier
@@ -618,17 +625,16 @@ fun MainScreen(
                         }
                     }
 
-                    val seasonEpisodes = episodesBySeason[selectedSeason].orEmpty()
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(seasonEpisodes, key = { it.id }) { ep ->
+                        items(seasonEpisodes, key = { ep: EpisodeItem -> ep.id }) { ep: EpisodeItem ->
                             FocusRow(
                                 title = "Bölüm ${ep.episodeNum}: ${ep.title.ifBlank { "Bölüm ${ep.episodeNum}" }}",
                                 selected = false,
                                 onClick = {
-                                    selectedEpisodeTitle = "${activeSeriesTitle} - S${selectedSeason}E${ep.episodeNum}"
+                                    selectedEpisodeTitle = "$currentSeriesTitle - S${selectedSeason}E${ep.episodeNum}"
                                     selectedEpisodeUrl = api.buildSeriesStreamUrl(ep.id, ep.containerExtension)
                                     activeSeriesTitle = null
                                     isFullScreen = true
