@@ -59,6 +59,9 @@ fun VideoPlayer(
     title: String = "",
     epgSubtitle: String = "",
     channelNumber: Int? = null,
+    isLiveStream: Boolean = true,
+    initialPositionMs: Long = 0L,
+    onSavePosition: (Long) -> Unit = {},
     enableRemoteZapping: Boolean = false,
     showOsdInitially: Boolean = true,
     onZapPrev: () -> Unit = {},
@@ -70,6 +73,7 @@ fun VideoPlayer(
     val context = LocalContext.current
     var showOsd by remember(streamUrl, title, showOsdInitially) { mutableStateOf(showOsdInitially && title.isNotEmpty()) }
     var playbackError by remember(streamUrl) { mutableStateOf<String?>(null) }
+    var autoRetryCount by remember(streamUrl) { mutableIntStateOf(0) }
     var retryNonce by remember(streamUrl) { mutableIntStateOf(0) }
     var resizeModeIndex by remember { mutableIntStateOf(0) }
 
@@ -110,15 +114,20 @@ fun VideoPlayer(
         audioIndex = 0
     }
 
-    DisposableEffect(exoPlayer) {
+    DisposableEffect(exoPlayer, streamUrl) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 playbackError = error.errorCodeName
+                if (isLiveStream && autoRetryCount < 3) {
+                    autoRetryCount++
+                    retryNonce++
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     playbackError = null
+                    autoRetryCount = 0
                 }
             }
 
@@ -128,7 +137,15 @@ fun VideoPlayer(
         }
         exoPlayer.addListener(listener)
         onDispose {
+            if (!isLiveStream && exoPlayer.currentPosition > 0L) {
+                onSavePosition(exoPlayer.currentPosition)
+            }
             exoPlayer.removeListener(listener)
+        }
+    }
+
+    DisposableEffect(exoPlayer) {
+        onDispose {
             exoPlayer.release()
         }
     }
@@ -138,10 +155,24 @@ fun VideoPlayer(
             playbackError = null
             audioIndex = 0
             exoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(streamUrl)))
+            if (!isLiveStream && initialPositionMs > 10_000L && retryNonce == 0) {
+                exoPlayer.seekTo(initialPositionMs)
+            }
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
             if (showOsdInitially && title.isNotEmpty()) {
                 showOsd = true
+            }
+        }
+    }
+
+    LaunchedEffect(streamUrl, isLiveStream) {
+        if (!isLiveStream && streamUrl.isNotEmpty()) {
+            while (true) {
+                delay(15_000L)
+                if (exoPlayer.currentPosition > 0L) {
+                    onSavePosition(exoPlayer.currentPosition)
+                }
             }
         }
     }
@@ -280,7 +311,10 @@ fun VideoPlayer(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .background(Color(0xFF00E5FF), RoundedCornerShape(6.dp))
-                        .clickable { retryNonce++ }
+                        .clickable {
+                            autoRetryCount = 0
+                            retryNonce++
+                        }
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
