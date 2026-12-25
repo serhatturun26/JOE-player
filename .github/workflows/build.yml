@@ -2,9 +2,8 @@ name: Android CI
 
 on:
   push:
-    branches: [ "**" ]
-  pull_request:
-    branches: [ "**" ]
+    branches: [ "main" ]
+  workflow_dispatch:
 
 jobs:
   build:
@@ -13,9 +12,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify MainActivity header
+      - name: Verify MainActivity exists
         run: |
           MAIN_FILE="app/src/main/java/com/joe/player/MainActivity.kt"
+          test -f "$MAIN_FILE"
           head -n 10 "$MAIN_FILE"
           if grep -nE '^(<<<<<<<|=======|>>>>>>>)' "$MAIN_FILE"; then
             echo "Merge conflict markers found in $MAIN_FILE"
@@ -35,3 +35,10 @@ jobs:
 
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: joe-player-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
