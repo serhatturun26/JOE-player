@@ -19,10 +19,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 8.9
+      - name: Verify gradle.properties
+        run: |
+          ls -la
+          cat gradle.properties
 
       - name: Ensure Gradle Wrapper exists and build Debug APK
         run: |
@@ -31,7 +31,7 @@ jobs:
             gradle wrapper --gradle-version 8.9 --distribution-type all --no-daemon
           fi
           chmod +x ./gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug -Dorg.gradle.project.android.useAndroidX=true --no-daemon
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
