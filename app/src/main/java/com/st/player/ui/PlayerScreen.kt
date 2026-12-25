@@ -35,14 +35,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
+
+private data class TrackOption(
+    val label: String,
+    val override: TrackSelectionOverride?
+)
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -55,6 +63,7 @@ fun VideoPlayer(
     showOsdInitially: Boolean = true,
     onZapPrev: () -> Unit = {},
     onZapNext: () -> Unit = {},
+    onSelectChannelNumber: (Int) -> Unit = {},
     onExitFullScreen: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -63,6 +72,11 @@ fun VideoPlayer(
     var playbackError by remember(streamUrl) { mutableStateOf<String?>(null) }
     var retryNonce by remember(streamUrl) { mutableIntStateOf(0) }
     var resizeModeIndex by remember { mutableIntStateOf(0) }
+
+    var digitBuffer by remember { mutableStateOf("") }
+    var audioOptions by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
+    var audioIndex by remember { mutableIntStateOf(0) }
+    var subtitlesEnabled by remember { mutableStateOf(true) }
 
     val resizeModes = remember {
         listOf(
@@ -78,6 +92,24 @@ fun VideoPlayer(
         }
     }
 
+    fun rebuildAudioOptions(tracks: Tracks) {
+        val list = mutableListOf(TrackOption("Otomatik", null))
+        var idx = 1
+        tracks.groups.forEach { group ->
+            if (group.type == C.TRACK_TYPE_AUDIO && group.isSupported) {
+                for (i in 0 until group.length) {
+                    val fmt = group.getTrackFormat(i)
+                    val lang = fmt.language ?: "Ses $idx"
+                    val label = fmt.label?.takeIf { it.isNotBlank() }?.let { "$lang ($it)" } ?: lang
+                    list.add(TrackOption(label, TrackSelectionOverride(group.mediaTrackGroup, i)))
+                    idx++
+                }
+            }
+        }
+        audioOptions = list
+        audioIndex = 0
+    }
+
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
@@ -88,6 +120,10 @@ fun VideoPlayer(
                 if (playbackState == Player.STATE_READY) {
                     playbackError = null
                 }
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                rebuildAudioOptions(tracks)
             }
         }
         exoPlayer.addListener(listener)
@@ -100,6 +136,7 @@ fun VideoPlayer(
     LaunchedEffect(streamUrl, retryNonce) {
         if (streamUrl.isNotEmpty()) {
             playbackError = null
+            audioIndex = 0
             exoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(streamUrl)))
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
@@ -111,9 +148,40 @@ fun VideoPlayer(
 
     LaunchedEffect(showOsd, streamUrl) {
         if (showOsd) {
-            delay(4500)
+            delay(5000)
             showOsd = false
         }
+    }
+
+    LaunchedEffect(digitBuffer) {
+        if (digitBuffer.isNotEmpty()) {
+            delay(1600)
+            val num = digitBuffer.toIntOrNull()
+            digitBuffer = ""
+            if (num != null && enableRemoteZapping) {
+                onSelectChannelNumber(num)
+            }
+        }
+    }
+
+    fun cycleAudioTrack() {
+        if (audioOptions.size <= 1) return
+        val next = (audioIndex + 1) % audioOptions.size
+        audioIndex = next
+        val builder = exoPlayer.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+        val override = audioOptions[next].override
+        if (override != null) {
+            builder.addOverride(override)
+        }
+        exoPlayer.trackSelectionParameters = builder.build()
+    }
+
+    fun toggleSubtitles() {
+        subtitlesEnabled = !subtitlesEnabled
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
+            .build()
     }
 
     Box(
@@ -122,7 +190,13 @@ fun VideoPlayer(
             .background(Color.Black)
             .onPreviewKeyEvent { event ->
                 if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
-                when (event.nativeKeyEvent.keyCode) {
+                val code = event.nativeKeyEvent.keyCode
+                if (code in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 && enableRemoteZapping) {
+                    val digit = code - KeyEvent.KEYCODE_0
+                    digitBuffer = (digitBuffer + digit.toString()).takeLast(4)
+                    return@onPreviewKeyEvent true
+                }
+                when (code) {
                     KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_DPAD_UP -> {
                         if (enableRemoteZapping) {
                             onZapNext()
@@ -170,6 +244,20 @@ fun VideoPlayer(
             },
             modifier = Modifier.fillMaxSize()
         )
+
+        if (digitBuffer.isNotEmpty()) {
+            Text(
+                text = "Kanal: $digitBuffer",
+                color = Color(0xFF00E5FF),
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(24.dp)
+                    .background(Color(0xCC0A0F1A), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+            )
+        }
 
         if (playbackError != null) {
             Column(
@@ -225,12 +313,31 @@ fun VideoPlayer(
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (enableRemoteZapping) "Yukarı/Aşağı: Kanal Değiştir • Geri: Liste" else "Tam ekran için OK/Tıkla",
+                        text = if (enableRemoteZapping) "0-9: Kanal • Yukarı/Aşağı: Zap • Geri: Liste" else "Tam ekran için OK/Tıkla",
                         color = Color(0xFF00E5FF),
                         fontSize = 12.sp
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val audioLabel = audioOptions.getOrNull(audioIndex)?.label ?: "Ses"
+                    Text(
+                        text = "SES: $audioLabel",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .background(Color(0xFF162236), RoundedCornerShape(6.dp))
+                            .clickable { cycleAudioTrack() }
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                    Text(
+                        text = if (subtitlesEnabled) "ALTYAZI: AÇIK" else "ALTYAZI: KAPALI",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .background(Color(0xFF162236), RoundedCornerShape(6.dp))
+                            .clickable { toggleSubtitles() }
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
                     Text(
                         text = resizeModes[resizeModeIndex].second,
                         color = Color(0xFF00E5FF),
