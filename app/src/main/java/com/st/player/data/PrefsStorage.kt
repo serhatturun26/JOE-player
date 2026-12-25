@@ -115,4 +115,18 @@ class PrefsStorage(context: Context) {
             .apply()
         return current
     }
+
+    fun getM3uFavorites(): Set<String> =
+        prefs.getStringSet("fav_m3u_urls", emptySet())?.toSet() ?: emptySet()
+
+    fun toggleM3uFavorite(url: String): Set<String> {
+        val clean = url.trim()
+        if (clean.isEmpty()) return getM3uFavorites()
+        val current = getM3uFavorites().toMutableSet()
+        if (!current.add(clean)) {
+            current.remove(clean)
+        }
+        prefs.edit().putStringSet("fav_m3u_urls", current).apply()
+        return current
+    }
 }
