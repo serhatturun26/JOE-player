@@ -206,7 +206,7 @@ fun MainScreen(
         ) {
             Column(
                 modifier = Modifier
-                    .width(460.dp)
+                    .width(480.dp)
                     .background(Color(0xFF121B2B), RoundedCornerShape(10.dp))
                     .border(1.dp, Color(0xFF00E5FF), RoundedCornerShape(10.dp))
                     .padding(24.dp),
@@ -227,7 +227,7 @@ fun MainScreen(
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(savedAccounts) { acc ->
-                            Box(
+                            Row(
                                 modifier = Modifier
                                     .background(Color(0xFF1A2942), RoundedCornerShape(6.dp))
                                     .border(1.dp, Color(0xFF263248), RoundedCornerShape(6.dp))
@@ -241,7 +241,9 @@ fun MainScreen(
                                         selectedLiveStream = null
                                         showLogin = false
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
                                     text = "${acc.username} @ ${acc.serverUrl.removePrefix("http://").removePrefix("https://")}",
@@ -249,6 +251,15 @@ fun MainScreen(
                                     fontSize = 12.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "×",
+                                    color = Color(0xFFFF6B6B),
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clickable {
+                                        savedAccounts = prefs.removeAccount(acc)
+                                        credentials = prefs.loadCredentials()
+                                    }
                                 )
                             }
                         }
@@ -328,6 +339,16 @@ fun MainScreen(
         selectedLiveStream = liveStreams[nextIdx]
     }
 
+    fun selectChannelByNumber(num: Int) {
+        val match = liveStreams.firstOrNull { it.num == num }
+        if (match != null) {
+            selectedLiveStream = match
+            statusMessage = null
+        } else {
+            statusMessage = "Kanal #$num bu listede bulunamadı."
+        }
+    }
+
     if (isFullScreen && activePlayUrl.isNotEmpty()) {
         VideoPlayer(
             streamUrl = activePlayUrl,
@@ -338,6 +359,7 @@ fun MainScreen(
             showOsdInitially = true,
             onZapPrev = { zapLive(-1) },
             onZapNext = { zapLive(1) },
+            onSelectChannelNumber = { selectChannelByNumber(it) },
             onExitFullScreen = { isFullScreen = false }
         )
         return
@@ -390,6 +412,15 @@ fun MainScreen(
                     singleLine = true,
                     modifier = Modifier.width(150.dp)
                 )
+                Box(
+                    modifier = Modifier
+                        .background(Color(0xFF162236), RoundedCornerShape(6.dp))
+                        .clickable { loadTabData(api, activeTab) }
+                        .focusable()
+                        .padding(horizontal = 10.dp, vertical = 9.dp)
+                ) {
+                    Text("Yenile", color = Color(0xFF00E5FF), fontSize = 12.sp)
+                }
                 Box(
                     modifier = Modifier
                         .background(Color(0xFF1E3A5F), RoundedCornerShape(6.dp))
