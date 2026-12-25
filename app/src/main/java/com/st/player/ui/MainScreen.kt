@@ -125,7 +125,7 @@ fun MainScreen(
 
     var m3uStreams by remember { mutableStateOf<List<LiveStream>>(emptyList()) }
     var selectedM3uStream by remember { mutableStateOf<LiveStream?>(null) }
-    var m3uStreamUrls by remember { mutableStateOf>(emptyMap()) }
+    val m3uStreamUrls = remember { mutableStateMapOf<Int, String>() }
 
     var vodCategories by remember { mutableStateOf<List<VodCategory>>(emptyList()) }
     var vodStreams by remember { mutableStateOf<List<VodStream>>(emptyList()) }
@@ -157,14 +157,13 @@ fun MainScreen(
             statusMessage = "M3U listesi yükleniyor..."
             runCatching {
                 val parsed = M3uParser.fetchLiveStreams(cleanUrl)
-                val urlMap = mutableMapOf<Int, String>()
+                m3uStreamUrls.clear()
                 val normalized = parsed.mapIndexed { idx, item ->
                     val syntheticId = -(idx + 1)
-                    urlMap[syntheticId] = item.categoryId
+                    m3uStreamUrls[syntheticId] = item.categoryId
                     item.copy(streamId = syntheticId, categoryId = "m3u")
                 }
                 m3uStreams = normalized
-                m3uStreamUrls = urlMap
                 selectedM3uStream = normalized.firstOrNull()
                 statusMessage = if (normalized.isEmpty()) "M3U içinde yayın bulunamadı." else null
             }.onFailure {
