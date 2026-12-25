@@ -1,9 +1,11 @@
 package com.st.player.ui
 
+import android.util.Base64
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
@@ -62,6 +65,23 @@ private enum class SectionTab(val label: String) {
     FAVORITES("Favoriler")
 }
 
+private fun decodeEpgTitle(raw: String?): String {
+    val text = raw?.trim().orEmpty()
+    if (text.isEmpty()) return ""
+    val looksLikeBase64 = text.length >= 8 &&
+        text.length % 4 == 0 &&
+        text.matches(Regex("^[A-Za-z0-9+/=]+$"))
+    if (!looksLikeBase64) return text
+    return runCatching {
+        val decoded = String(Base64.decode(text, Base64.DEFAULT), Charsets.UTF_8).trim()
+        if (decoded.isNotEmpty() && decoded.none { it.code < 32 && it != '\n' && it != '\t' }) {
+            decoded
+        } else {
+            text
+        }
+    }.getOrDefault(text)
+}
+
 @Composable
 fun MainScreen(
     prefs: PrefsStorage,
@@ -80,7 +100,7 @@ fun MainScreen(
     var statusMessage by remember {
         mutableStateOf<String?>(
             if (initialCredentials == null) "Xtream hesabı girilmemiş. Hesap bilgilerini girip bağlan."
-            else "Sunucuya bağlanılıyor..."
+            else null
         )
     }
 
@@ -129,7 +149,7 @@ fun MainScreen(
                     SectionTab.VOD -> {
                         val cats = targetApi.getVodCategories()
                         vodCategories = cats
-                        val catId = selectedVodCategoryId ?: cats.firstOrNull()?.categoryId
+                        val catId = cats.firstOrNull()?.categoryId
                         if (catId != null) {
                             selectedVodCategoryId = catId
                             vodStreams = targetApi.getVodStreams(catId)
@@ -244,10 +264,13 @@ fun MainScreen(
         SectionTab.SERIES -> selectedEpisodeTitle
     }
     val activeChannelNum = if (activeTab == SectionTab.LIVE || activeTab == SectionTab.FAVORITES) selectedLiveStream?.num else null
-    val epgSubtitle = currentEpg.firstOrNull()?.title?.let { nowTitle ->
-        val nextTitle = currentEpg.getOrNull(1)?.title
-        if (nextTitle != null) "Şimdi: $nowTitle  |  Sonraki: $nextTitle" else "Şimdi: $nowTitle"
-    }.orEmpty()
+    val nowTitle = decodeEpgTitle(currentEpg.firstOrNull()?.title)
+    val nextTitle = decodeEpgTitle(currentEpg.getOrNull(1)?.title)
+    val epgSubtitle = when {
+        nowTitle.isNotEmpty() && nextTitle.isNotEmpty() -> "Şimdi: $nowTitle  |  Sonraki: $nextTitle"
+        nowTitle.isNotEmpty() -> "Şimdi: $nowTitle"
+        else -> ""
+    }
 
     fun zapLive(delta: Int) {
         if (liveStreams.isEmpty() || selectedLiveStream == null) return
@@ -280,62 +303,52 @@ fun MainScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(60.dp)
+                    .height(58.dp)
                     .background(Color(0xFF101828))
-                    .padding(horizontal = 16.dp),
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text("ST PLAYER", color = Color(0xFF00E5FF), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    SectionTab.entries.forEach { tab ->
-                        val selected = tab == activeTab
-                        Box(
-                            modifier = Modifier
-                                .background(
-                                    if (selected) Color(0xFF1E3A5F) else Color(0xFF162236),
-                                    RoundedCornerShape(6.dp)
-                                )
-                                .border(
-                                    if (selected) 1.dp else 0.dp,
-                                    if (selected) Color(0xFF00E5FF) else Color.Transparent,
-                                    RoundedCornerShape(6.dp)
-                                )
-                                .clickable {
-                                    activeTab = tab
-                                    loadTabData(api, tab)
-                                }
-                                .focusable()
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Text(tab.label, color = Color.White, fontSize = 13.sp)
-                        }
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { newValue: String -> searchQuery = newValue },
-                        placeholder = { Text("Ara...", fontSize = 13.sp) },
-                        singleLine = true,
-                        modifier = Modifier.width(180.dp)
-                    )
+                Text("ST PLAYER", color = Color(0xFF00E5FF), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                SectionTab.entries.forEach { tab ->
+                    val selected = tab == activeTab
                     Box(
                         modifier = Modifier
-                            .background(Color(0xFF1E3A5F), RoundedCornerShape(6.dp))
-                            .clickable { showLogin = true }
+                            .background(
+                                if (selected) Color(0xFF1E3A5F) else Color(0xFF162236),
+                                RoundedCornerShape(6.dp)
+                            )
+                            .border(
+                                if (selected) 1.dp else 0.dp,
+                                if (selected) Color(0xFF00E5FF) else Color.Transparent,
+                                RoundedCornerShape(6.dp)
+                            )
+                            .clickable {
+                                activeTab = tab
+                                loadTabData(api, tab)
+                            }
                             .focusable()
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
                     ) {
-                        Text("Hesap", color = Color.White, fontSize = 13.sp)
+                        Text(tab.label, color = Color.White, fontSize = 12.sp)
                     }
+                }
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { newValue: String -> searchQuery = newValue },
+                    placeholder = { Text("Ara...", fontSize = 12.sp) },
+                    singleLine = true,
+                    modifier = Modifier.width(150.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .background(Color(0xFF1E3A5F), RoundedCornerShape(6.dp))
+                        .clickable { showLogin = true }
+                        .focusable()
+                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                ) {
+                    Text("Hesap", color = Color.White, fontSize = 12.sp)
                 }
             }
 
@@ -538,9 +551,9 @@ fun MainScreen(
                         if (activePlayUrl.isNotEmpty()) {
                             VideoPlayer(
                                 streamUrl = activePlayUrl,
-                                title = activePlayTitle,
-                                epgSubtitle = epgSubtitle,
-                                channelNumber = activeChannelNum
+                                title = "",
+                                epgSubtitle = "",
+                                channelNumber = null
                             )
                         } else {
                             Text(
@@ -551,6 +564,16 @@ fun MainScreen(
                         }
                     }
 
+                    if (activePlayTitle.isNotBlank()) {
+                        Text(
+                            text = activeChannelNum?.let { "#$it  $activePlayTitle" } ?: activePlayTitle,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     if (epgSubtitle.isNotBlank()) {
                         Text(
                             text = epgSubtitle,
