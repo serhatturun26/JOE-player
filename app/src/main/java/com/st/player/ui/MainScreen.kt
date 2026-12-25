@@ -55,6 +55,7 @@ import com.st.player.model.SeriesItem
 import com.st.player.model.VodCategory
 import com.st.player.model.VodStream
 import com.st.player.model.XtreamCredentials
+import com.st.player.network.M3uParser
 import com.st.player.network.XtreamApi
 import kotlinx.coroutines.launch
 
@@ -62,7 +63,8 @@ private enum class SectionTab(val label: String) {
     LIVE("Canlı TV"),
     VOD("Filmler"),
     SERIES("Diziler"),
-    FAVORITES("Favoriler")
+    FAVORITES("Favoriler"),
+    M3U("M3U")
 }
 
 private fun decodeEpgTitle(raw: String?): String {
@@ -94,14 +96,21 @@ fun MainScreen(
     var serverInput by remember { mutableStateOf(initialCredentials?.serverUrl.orEmpty()) }
     var userInput by remember { mutableStateOf(initialCredentials?.username.orEmpty()) }
     var passInput by remember { mutableStateOf(initialCredentials?.password.orEmpty()) }
-    var showLogin by remember { mutableStateOf(initialCredentials == null) }
+    var m3uInput by remember { mutableStateOf(prefs.getM3uUrl()) }
+    var showLogin by remember { mutableStateOf(initialCredentials == null && prefs.getM3uUrl().isBlank()) }
 
-    var activeTab by remember { mutableStateOf(SectionTab.LIVE) }
+    var activeTab by remember {
+        mutableStateOf(
+            if (initialCredentials == null && prefs.getM3uUrl().isNotBlank()) SectionTab.M3U
+            else SectionTab.LIVE
+        )
+    }
     var searchQuery by remember { mutableStateOf("") }
     var statusMessage by remember {
         mutableStateOf<String?>(
-            if (initialCredentials == null) "Xtream hesabı girilmemiş. Hesap bilgilerini girip bağlan."
-            else null
+            if (initialCredentials == null && prefs.getM3uUrl().isBlank()) {
+                "Xtream hesabı veya M3U URL girip bağlan."
+            } else null
         )
     }
 
@@ -113,6 +122,10 @@ fun MainScreen(
     var selectedLiveCategoryId by remember { mutableStateOf<String?>(null) }
     var selectedLiveStream by remember { mutableStateOf<LiveStream?>(null) }
     var currentEpg by remember { mutableStateOf<List<EpgListing>>(emptyList()) }
+
+    var m3uStreams by remember { mutableStateOf<List<LiveStream>>(emptyList()) }
+    var selectedM3uStream by remember { mutableStateOf<LiveStream?>(null) }
+    var m3uStreamUrls by remember { mutableStateOf>(emptyMap()) }
 
     var vodCategories by remember { mutableStateOf<List<VodCategory>>(emptyList()) }
     var vodStreams by remember { mutableStateOf<List<VodStream>>(emptyList()) }
@@ -133,7 +146,39 @@ fun MainScreen(
 
     val api = remember(credentials) { credentials?.let { XtreamApi(it) } }
 
-    fun loadTabData(targetApi: XtreamApi, tab: SectionTab) {
+    fun loadM3uPlaylist(url: String) {
+        val cleanUrl = url.trim()
+        if (cleanUrl.isBlank()) {
+            statusMessage = "M3U URL boş."
+            return
+        }
+        prefs.saveM3uUrl(cleanUrl)
+        scope.launch {
+            statusMessage = "M3U listesi yükleniyor..."
+            runCatching {
+                val parsed = M3uParser.fetchLiveStreams(cleanUrl)
+                val urlMap = mutableMapOf<Int, String>()
+                val normalized = parsed.mapIndexed { idx, item ->
+                    val syntheticId = -(idx + 1)
+                    urlMap[syntheticId] = item.categoryId
+                    item.copy(streamId = syntheticId, categoryId = "m3u")
+                }
+                m3uStreams = normalized
+                m3uStreamUrls = urlMap
+                selectedM3uStream = normalized.firstOrNull()
+                statusMessage = if (normalized.isEmpty()) "M3U içinde yayın bulunamadı." else null
+            }.onFailure {
+                statusMessage = "M3U hatası: ${it.message ?: "Bilinmeyen hata"}"
+            }
+        }
+    }
+
+    fun loadTabData(targetApi: XtreamApi?, tab: SectionTab) {
+        if (tab == SectionTab.M3U) {
+            loadM3uPlaylist(m3uInput.ifBlank { prefs.getM3uUrl() })
+            return
+        }
+        if (targetApi == null) return
         scope.launch {
             statusMessage = "Yükleniyor..."
             try {
@@ -172,6 +217,7 @@ fun MainScreen(
                         }
                         statusMessage = if (cats.isEmpty()) "Dizi kategorisi bulunamadı." else null
                     }
+                    SectionTab.M3U -> Unit
                 }
             } catch (e: Exception) {
                 statusMessage = "Bağlantı hatası: ${e.message ?: "Bilinmeyen hata"}"
@@ -179,8 +225,12 @@ fun MainScreen(
         }
     }
 
-    LaunchedEffect(api) {
-        if (api != null) {
+    LaunchedEffect(api, activeTab) {
+        if (activeTab == SectionTab.M3U) {
+            if (m3uStreams.isEmpty() && prefs.getM3uUrl().isNotBlank()) {
+                loadM3uPlaylist(prefs.getM3uUrl())
+            }
+        } else if (api != null) {
             loadTabData(api, activeTab)
         }
     }
@@ -197,7 +247,7 @@ fun MainScreen(
         }
     }
 
-    if (showLogin || api == null) {
+    if (showLogin || (api == null && activeTab != SectionTab.M3U)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -206,14 +256,14 @@ fun MainScreen(
         ) {
             Column(
                 modifier = Modifier
-                    .width(480.dp)
+                    .width(500.dp)
                     .background(Color(0xFF121B2B), RoundedCornerShape(10.dp))
                     .border(1.dp, Color(0xFF00E5FF), RoundedCornerShape(10.dp))
                     .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "ST PLAYER • XTREAM GİRİŞ",
+                    text = "ST PLAYER • HESAP & M3U",
                     color = Color(0xFF00E5FF),
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold
@@ -239,6 +289,7 @@ fun MainScreen(
                                         savedAccounts = prefs.getSavedAccounts()
                                         credentials = acc
                                         selectedLiveStream = null
+                                        activeTab = SectionTab.LIVE
                                         showLogin = false
                                     }
                                     .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -268,64 +319,99 @@ fun MainScreen(
 
                 OutlinedTextField(
                     value = serverInput,
-                    onValueChange = { newValue: String -> serverInput = newValue },
+                    onValueChange = { serverInput = it },
                     label = { Text("Sunucu URL (http://...:8080)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = userInput,
-                    onValueChange = { newValue: String -> userInput = newValue },
+                    onValueChange = { userInput = it },
                     label = { Text("Kullanıcı Adı") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = passInput,
-                    onValueChange = { newValue: String -> passInput = newValue },
+                    onValueChange = { passInput = it },
                     label = { Text("Şifre") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedTextField(
+                    value = m3uInput,
+                    onValueChange = { m3uInput = it },
+                    label = { Text("Alternatif M3U / M3U8 URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 val currentStatus = statusMessage
                 if (currentStatus != null) {
                     Text(text = currentStatus, color = Color(0xFFFF6B6B), fontSize = 13.sp)
                 }
-                Button(
-                    onClick = {
-                        val raw = serverInput.trim()
-                        val normalizedUrl = if (raw.startsWith("http")) raw else "http://$raw"
-                        val creds = XtreamCredentials(normalizedUrl, userInput.trim(), passInput.trim())
-                        prefs.saveCredentials(creds)
-                        savedAccounts = prefs.getSavedAccounts()
-                        credentials = creds
-                        selectedLiveStream = null
-                        showLogin = false
-                    },
-                    modifier = Modifier.fillMaxWidth()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Kaydet ve Bağlan")
+                    Button(
+                        onClick = {
+                            val raw = serverInput.trim()
+                            if (raw.isNotEmpty()) {
+                                val normalizedUrl = if (raw.startsWith("http")) raw else "http://$raw"
+                                val creds = XtreamCredentials(normalizedUrl, userInput.trim(), passInput.trim())
+                                prefs.saveCredentials(creds)
+                                savedAccounts = prefs.getSavedAccounts()
+                                credentials = creds
+                                selectedLiveStream = null
+                                activeTab = SectionTab.LIVE
+                                showLogin = false
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Xtream Bağlan")
+                    }
+                    Button(
+                        onClick = {
+                            if (m3uInput.isNotBlank()) {
+                                activeTab = SectionTab.M3U
+                                showLogin = false
+                                loadM3uPlaylist(m3uInput)
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("M3U Yükle")
+                    }
                 }
             }
         }
         return
     }
 
-    val isLiveTab = activeTab == SectionTab.LIVE || activeTab == SectionTab.FAVORITES
+    val isLiveTab = activeTab == SectionTab.LIVE || activeTab == SectionTab.FAVORITES || activeTab == SectionTab.M3U
     val activePlayUrl = when (activeTab) {
-        SectionTab.LIVE, SectionTab.FAVORITES -> selectedLiveStream?.let { api.buildLiveStreamUrl(it.streamId) }.orEmpty()
+        SectionTab.LIVE, SectionTab.FAVORITES -> selectedLiveStream?.let { api?.buildLiveStreamUrl(it.streamId) }.orEmpty()
+        SectionTab.M3U -> selectedM3uStream?.let { m3uStreamUrls[it.streamId] }.orEmpty()
         SectionTab.VOD -> selectedVodUrl
         SectionTab.SERIES -> selectedEpisodeUrl
     }
     val activePlayTitle = when (activeTab) {
         SectionTab.LIVE, SectionTab.FAVORITES -> selectedLiveStream?.name.orEmpty()
+        SectionTab.M3U -> selectedM3uStream?.name.orEmpty()
         SectionTab.VOD -> selectedVodTitle
         SectionTab.SERIES -> selectedEpisodeTitle
     }
-    val activeChannelNum = if (isLiveTab) selectedLiveStream?.num else null
-    val nowTitle = decodeEpgTitle(currentEpg.firstOrNull()?.title)
-    val nextTitle = decodeEpgTitle(currentEpg.getOrNull(1)?.title)
+    val activeChannelNum = when (activeTab) {
+        SectionTab.LIVE, SectionTab.FAVORITES -> selectedLiveStream?.num
+        SectionTab.M3U -> selectedM3uStream?.num
+        else -> null
+    }
+    val nowTitle = if (activeTab == SectionTab.M3U) "" else decodeEpgTitle(currentEpg.firstOrNull()?.title)
+    val nextTitle = if (activeTab == SectionTab.M3U) "" else decodeEpgTitle(currentEpg.getOrNull(1)?.title)
     val epgSubtitle = when {
         nowTitle.isNotEmpty() && nextTitle.isNotEmpty() -> "Şimdi: $nowTitle  |  Sonraki: $nextTitle"
         nowTitle.isNotEmpty() -> "Şimdi: $nowTitle"
@@ -340,17 +426,20 @@ fun MainScreen(
     val resumePositionMs = if (!isLiveTab) prefs.getPlaybackPosition(mediaResumeKey) else 0L
 
     fun zapLive(delta: Int) {
-        if (liveStreams.isEmpty() || selectedLiveStream == null) return
-        val idx = liveStreams.indexOfFirst { it.streamId == selectedLiveStream!!.streamId }
+        val list = if (activeTab == SectionTab.M3U) m3uStreams else liveStreams
+        val current = if (activeTab == SectionTab.M3U) selectedM3uStream else selectedLiveStream
+        if (list.isEmpty() || current == null) return
+        val idx = list.indexOfFirst { it.streamId == current.streamId }
         if (idx == -1) return
-        val nextIdx = (idx + delta + liveStreams.size) % liveStreams.size
-        selectedLiveStream = liveStreams[nextIdx]
+        val next = list[(idx + delta + list.size) % list.size]
+        if (activeTab == SectionTab.M3U) selectedM3uStream = next else selectedLiveStream = next
     }
 
     fun selectChannelByNumber(num: Int) {
-        val match = liveStreams.firstOrNull { it.num == num }
+        val list = if (activeTab == SectionTab.M3U) m3uStreams else liveStreams
+        val match = list.firstOrNull { it.num == num }
         if (match != null) {
-            selectedLiveStream = match
+            if (activeTab == SectionTab.M3U) selectedM3uStream = match else selectedLiveStream = match
             statusMessage = null
         } else {
             statusMessage = "Kanal #$num bu listede bulunamadı."
@@ -418,7 +507,7 @@ fun MainScreen(
                 }
                 OutlinedTextField(
                     value = searchQuery,
-                    onValueChange = { newValue: String -> searchQuery = newValue },
+                    onValueChange = { searchQuery = it },
                     placeholder = { Text("Ara...", fontSize = 12.sp) },
                     singleLine = true,
                     modifier = Modifier.width(150.dp)
@@ -468,6 +557,15 @@ fun MainScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     when (activeTab) {
+                        SectionTab.M3U -> {
+                            item {
+                                FocusRow(
+                                    title = "M3U Listesi (${m3uStreams.size})",
+                                    selected = true,
+                                    onClick = { loadM3uPlaylist(m3uInput) }
+                                )
+                            }
+                        }
                         SectionTab.LIVE, SectionTab.FAVORITES -> {
                             items(liveCategories, key = { it.categoryId }) { cat ->
                                 FocusRow(
@@ -476,7 +574,7 @@ fun MainScreen(
                                     onClick = {
                                         selectedLiveCategoryId = cat.categoryId
                                         scope.launch {
-                                            runCatching { liveStreams = api.getLiveStreams(cat.categoryId) }
+                                            runCatching { liveStreams = api?.getLiveStreams(cat.categoryId).orEmpty() }
                                                 .onFailure { statusMessage = "Kanal hatası: ${it.message}" }
                                         }
                                     }
@@ -491,7 +589,7 @@ fun MainScreen(
                                     onClick = {
                                         selectedVodCategoryId = cat.categoryId
                                         scope.launch {
-                                            runCatching { vodStreams = api.getVodStreams(cat.categoryId) }
+                                            runCatching { vodStreams = api?.getVodStreams(cat.categoryId).orEmpty() }
                                                 .onFailure { statusMessage = "Film hatası: ${it.message}" }
                                         }
                                     }
@@ -506,7 +604,7 @@ fun MainScreen(
                                     onClick = {
                                         selectedSeriesCategoryId = cat.categoryId
                                         scope.launch {
-                                            runCatching { seriesList = api.getSeriesList(cat.categoryId) }
+                                            runCatching { seriesList = api?.getSeriesList(cat.categoryId).orEmpty() }
                                                 .onFailure { statusMessage = "Dizi hatası: ${it.message}" }
                                         }
                                     }
@@ -526,6 +624,22 @@ fun MainScreen(
                 ) {
                     val q = searchQuery.trim().lowercase()
                     when (activeTab) {
+                        SectionTab.M3U -> {
+                            val filtered = m3uStreams.filter { q.isEmpty() || it.name.lowercase().contains(q) }
+                            items(filtered, key = { it.streamId }) { stream ->
+                                FocusRow(
+                                    title = "${stream.num} ${stream.name}",
+                                    selected = stream.streamId == selectedM3uStream?.streamId,
+                                    onClick = {
+                                        if (selectedM3uStream?.streamId == stream.streamId) {
+                                            isFullScreen = true
+                                        } else {
+                                            selectedM3uStream = stream
+                                        }
+                                    }
+                                )
+                            }
+                        }
                         SectionTab.LIVE, SectionTab.FAVORITES -> {
                             val filtered = liveStreams
                                 .filter { activeTab != SectionTab.FAVORITES || favorites.contains(it.streamId) }
@@ -584,7 +698,7 @@ fun MainScreen(
                                     selected = selectedVodTitle == vod.name,
                                     onClick = {
                                         selectedVodTitle = vod.name
-                                        selectedVodUrl = api.buildVodStreamUrl(vod.streamId, vod.containerExtension)
+                                        selectedVodUrl = api?.buildVodStreamUrl(vod.streamId, vod.containerExtension).orEmpty()
                                         isFullScreen = true
                                     }
                                 )
@@ -597,10 +711,11 @@ fun MainScreen(
                                     title = item.name,
                                     selected = activeSeriesTitle == item.name,
                                     onClick = {
+                                        val currentApi = api ?: return@FocusRow
                                         scope.launch {
                                             statusMessage = "Bölümler yükleniyor..."
                                             runCatching {
-                                                val info = api.getSeriesInfo(item.seriesId)
+                                                val info = currentApi.getSeriesInfo(item.seriesId)
                                                 episodesBySeason.clear()
                                                 info.episodes.orEmpty().forEach { (k, list) ->
                                                     val seasonNum = k.toIntOrNull() ?: 1
@@ -751,8 +866,9 @@ fun MainScreen(
                                 title = "Bölüm ${ep.episodeNum}: ${ep.title.ifBlank { "Bölüm ${ep.episodeNum}" }}",
                                 selected = false,
                                 onClick = {
+                                    val currentApi = api ?: return@FocusRow
                                     selectedEpisodeTitle = "$currentSeriesTitle - S${selectedSeason}E${ep.episodeNum}"
-                                    selectedEpisodeUrl = api.buildSeriesStreamUrl(ep.id, ep.containerExtension)
+                                    selectedEpisodeUrl = currentApi.buildSeriesStreamUrl(ep.id, ep.containerExtension)
                                     activeSeriesTitle = null
                                     isFullScreen = true
                                 }
