@@ -19,18 +19,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Organize source files into app module
+      - name: Verify project layout
         run: |
           set -e
-          mkdir -p app/src/main/java/com/st/player/ui
-          mkdir -p app/src/main/java/com/st/player/network
-          mkdir -p app/src/main/java/com/st/player/model
-
-          [ -f MainActivity.kt ] && mv MainActivity.kt app/src/main/java/com/st/player/MainActivity.kt
-          [ -f MainScreen.kt ] && mv MainScreen.kt app/src/main/java/com/st/player/ui/MainScreen.kt
-          [ -f PlayerScreen.kt ] && mv PlayerScreen.kt app/src/main/java/com/st/player/ui/PlayerScreen.kt
-          [ -f XtreamApi.kt ] && mv XtreamApi.kt app/src/main/java/com/st/player/network/XtreamApi.kt
-          [ -f XtreamModels.kt ] && mv XtreamModels.kt app/src/main/java/com/st/player/model/XtreamModels.kt
+          pwd
+          ls -la app/src/main/java/com/st/player || true
 
       - name: Ensure gradle.properties and Gradle Wrapper
         run: |
@@ -46,12 +39,11 @@ jobs:
             gradle wrapper --gradle-version 8.9 --distribution-type all --no-daemon
           fi
           chmod +x ./gradlew
-          ./gradlew --version
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew clean assembleDebug --no-daemon
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ST-Player-debug-apk
+          name: ST-Player-debug-apk-${{ github.run_number }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
