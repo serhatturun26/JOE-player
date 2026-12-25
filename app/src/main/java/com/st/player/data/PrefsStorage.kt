@@ -4,6 +4,7 @@ import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.st.player.model.XtreamCredentials
+import com.st.player.network.M3uEntry
 
 class PrefsStorage(context: Context) {
     private val prefs = context.getSharedPreferences("st_player_prefs", Context.MODE_PRIVATE)
@@ -78,6 +79,16 @@ class PrefsStorage(context: Context) {
     }
 
     fun getM3uUrl(): String = prefs.getString("m3u_url", "").orEmpty()
+
+    fun saveM3uCache(entries: List<M3uEntry>) {
+        prefs.edit().putString("m3u_cache_json", gson.toJson(entries.take(5000))).apply()
+    }
+
+    fun getM3uCache(): List<M3uEntry> {
+        val json = prefs.getString("m3u_cache_json", null) ?: return emptyList()
+        val type = object : TypeToken<List<M3uEntry>>() {}.type
+        return runCatching { gson.fromJson<List<M3uEntry>>(json, type) }.getOrNull().orEmpty()
+    }
 
     fun saveLastLiveStreamId(streamId: Int) {
         prefs.edit().putInt("last_live_stream_id", streamId).apply()
