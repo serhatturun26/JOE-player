@@ -55,6 +55,7 @@ import com.st.player.model.SeriesItem
 import com.st.player.model.VodCategory
 import com.st.player.model.VodStream
 import com.st.player.model.XtreamCredentials
+import com.st.player.network.M3uEntry
 import com.st.player.network.M3uParser
 import com.st.player.network.XtreamApi
 import kotlinx.coroutines.launch
@@ -123,9 +124,9 @@ fun MainScreen(
     var selectedLiveStream by remember { mutableStateOf<LiveStream?>(null) }
     var currentEpg by remember { mutableStateOf<List<EpgListing>>(emptyList()) }
 
-    var m3uStreams by remember { mutableStateOf<List<LiveStream>>(emptyList()) }
-    var selectedM3uStream by remember { mutableStateOf<LiveStream?>(null) }
-    val m3uStreamUrls = remember { mutableStateMapOf<Int, String>() }
+    var m3uEntries by remember { mutableStateOf<List<M3uEntry>>(emptyList()) }
+    var selectedM3uGroup by remember { mutableStateOf("Tümü") }
+    var selectedM3uEntry by remember { mutableStateOf<M3uEntry?>(null) }
 
     var vodCategories by remember { mutableStateOf<List<VodCategory>>(emptyList()) }
     var vodStreams by remember { mutableStateOf<List<VodStream>>(emptyList()) }
@@ -156,16 +157,13 @@ fun MainScreen(
         scope.launch {
             statusMessage = "M3U listesi yükleniyor..."
             runCatching {
-                val parsed = M3uParser.fetchLiveStreams(cleanUrl)
-                m3uStreamUrls.clear()
-                val normalized = parsed.mapIndexed { idx, item ->
-                    val syntheticId = -(idx + 1)
-                    m3uStreamUrls[syntheticId] = item.categoryId
-                    item.copy(streamId = syntheticId, categoryId = "m3u")
-                }
-                m3uStreams = normalized
-                selectedM3uStream = normalized.firstOrNull()
-                statusMessage = if (normalized.isEmpty()) "M3U içinde yayın bulunamadı." else null
+                val parsed = M3uParser.fetchEntries(cleanUrl)
+                m3uEntries = parsed
+                selectedM3uGroup = "Tümü"
+                val savedUrl = prefs.getPlaybackPosition("m3u_last_url")
+                selectedM3uEntry = parsed.firstOrNull { it.url.hashCode().toLong() == savedUrl }
+                    ?: parsed.firstOrNull()
+                statusMessage = if (parsed.isEmpty()) "M3U içinde yayın bulunamadı." else null
             }.onFailure {
                 statusMessage = "M3U hatası: ${it.message ?: "Bilinmeyen hata"}"
             }
@@ -226,7 +224,7 @@ fun MainScreen(
 
     LaunchedEffect(api, activeTab) {
         if (activeTab == SectionTab.M3U) {
-            if (m3uStreams.isEmpty() && prefs.getM3uUrl().isNotBlank()) {
+            if (m3uEntries.isEmpty() && prefs.getM3uUrl().isNotBlank()) {
                 loadM3uPlaylist(prefs.getM3uUrl())
             }
         } else if (api != null) {
@@ -243,6 +241,13 @@ fun MainScreen(
             api.getShortEpg(streamId, limit = 2)
         } else {
             emptyList()
+        }
+    }
+
+    LaunchedEffect(selectedM3uEntry?.url) {
+        val entryUrl = selectedM3uEntry?.url
+        if (!entryUrl.isNullOrBlank()) {
+            prefs.savePlaybackPosition("m3u_last_url", entryUrl.hashCode().toLong())
         }
     }
 
@@ -394,27 +399,30 @@ fun MainScreen(
     val isLiveTab = activeTab == SectionTab.LIVE || activeTab == SectionTab.FAVORITES || activeTab == SectionTab.M3U
     val activePlayUrl = when (activeTab) {
         SectionTab.LIVE, SectionTab.FAVORITES -> selectedLiveStream?.let { api?.buildLiveStreamUrl(it.streamId) }.orEmpty()
-        SectionTab.M3U -> selectedM3uStream?.let { m3uStreamUrls[it.streamId] }.orEmpty()
+        SectionTab.M3U -> selectedM3uEntry?.url.orEmpty()
         SectionTab.VOD -> selectedVodUrl
         SectionTab.SERIES -> selectedEpisodeUrl
     }
     val activePlayTitle = when (activeTab) {
         SectionTab.LIVE, SectionTab.FAVORITES -> selectedLiveStream?.name.orEmpty()
-        SectionTab.M3U -> selectedM3uStream?.name.orEmpty()
+        SectionTab.M3U -> selectedM3uEntry?.name.orEmpty()
         SectionTab.VOD -> selectedVodTitle
         SectionTab.SERIES -> selectedEpisodeTitle
     }
     val activeChannelNum = when (activeTab) {
         SectionTab.LIVE, SectionTab.FAVORITES -> selectedLiveStream?.num
-        SectionTab.M3U -> selectedM3uStream?.num
+        SectionTab.M3U -> selectedM3uEntry?.number
         else -> null
     }
     val nowTitle = if (activeTab == SectionTab.M3U) "" else decodeEpgTitle(currentEpg.firstOrNull()?.title)
     val nextTitle = if (activeTab == SectionTab.M3U) "" else decodeEpgTitle(currentEpg.getOrNull(1)?.title)
-    val epgSubtitle = when {
-        nowTitle.isNotEmpty() && nextTitle.isNotEmpty() -> "Şimdi: $nowTitle  |  Sonraki: $nextTitle"
-        nowTitle.isNotEmpty() -> "Şimdi: $nowTitle"
-        else -> ""
+    val epgSubtitle = when (activeTab) {
+        SectionTab.M3U -> selectedM3uEntry?.group?.let { "Grup: $it" }.orEmpty()
+        else -> when {
+            nowTitle.isNotEmpty() && nextTitle.isNotEmpty() -> "Şimdi: $nowTitle  |  Sonraki: $nextTitle"
+            nowTitle.isNotEmpty() -> "Şimdi: $nowTitle"
+            else -> ""
+        }
     }
 
     val mediaResumeKey = when (activeTab) {
@@ -424,21 +432,46 @@ fun MainScreen(
     }
     val resumePositionMs = if (!isLiveTab) prefs.getPlaybackPosition(mediaResumeKey) else 0L
 
+    val m3uGroups = remember(m3uEntries) {
+        listOf("Tümü") + m3uEntries.map { it.group.ifBlank { "Genel" } }.distinct().sorted()
+    }
+    val visibleM3uEntries = remember(m3uEntries, selectedM3uGroup, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        m3uEntries
+            .filter { selectedM3uGroup == "Tümü" || it.group == selectedM3uGroup }
+            .filter { q.isEmpty() || it.name.lowercase().contains(q) || it.group.lowercase().contains(q) }
+    }
+
     fun zapLive(delta: Int) {
-        val list = if (activeTab == SectionTab.M3U) m3uStreams else liveStreams
-        val current = if (activeTab == SectionTab.M3U) selectedM3uStream else selectedLiveStream
-        if (list.isEmpty() || current == null) return
-        val idx = list.indexOfFirst { it.streamId == current.streamId }
+        if (activeTab == SectionTab.M3U) {
+            val list = visibleM3uEntries.ifEmpty { m3uEntries }
+            val current = selectedM3uEntry
+            if (list.isEmpty() || current == null) return
+            val idx = list.indexOfFirst { it.url == current.url }
+            if (idx == -1) return
+            selectedM3uEntry = list[(idx + delta + list.size) % list.size]
+            return
+        }
+        if (liveStreams.isEmpty() || selectedLiveStream == null) return
+        val idx = liveStreams.indexOfFirst { it.streamId == selectedLiveStream!!.streamId }
         if (idx == -1) return
-        val next = list[(idx + delta + list.size) % list.size]
-        if (activeTab == SectionTab.M3U) selectedM3uStream = next else selectedLiveStream = next
+        selectedLiveStream = liveStreams[(idx + delta + liveStreams.size) % liveStreams.size]
     }
 
     fun selectChannelByNumber(num: Int) {
-        val list = if (activeTab == SectionTab.M3U) m3uStreams else liveStreams
-        val match = list.firstOrNull { it.num == num }
+        if (activeTab == SectionTab.M3U) {
+            val match = m3uEntries.firstOrNull { it.number == num }
+            if (match != null) {
+                selectedM3uEntry = match
+                statusMessage = null
+            } else {
+                statusMessage = "Kanal #$num bu M3U listesinde bulunamadı."
+            }
+            return
+        }
+        val match = liveStreams.firstOrNull { it.num == num }
         if (match != null) {
-            if (activeTab == SectionTab.M3U) selectedM3uStream = match else selectedLiveStream = match
+            selectedLiveStream = match
             statusMessage = null
         } else {
             statusMessage = "Kanal #$num bu listede bulunamadı."
@@ -567,11 +600,12 @@ fun MainScreen(
                 ) {
                     when (activeTab) {
                         SectionTab.M3U -> {
-                            item {
+                            items(m3uGroups, key = { it }) { group ->
+                                val count = if (group == "Tümü") m3uEntries.size else m3uEntries.count { it.group == group }
                                 FocusRow(
-                                    title = "Tümü (${m3uStreams.size})",
-                                    selected = true,
-                                    onClick = { loadM3uPlaylist(m3uInput) }
+                                    title = "$group ($count)",
+                                    selected = group == selectedM3uGroup,
+                                    onClick = { selectedM3uGroup = group }
                                 )
                             }
                         }
@@ -634,19 +668,41 @@ fun MainScreen(
                     val q = searchQuery.trim().lowercase()
                     when (activeTab) {
                         SectionTab.M3U -> {
-                            val filtered = m3uStreams.filter { q.isEmpty() || it.name.lowercase().contains(q) }
-                            items(filtered, key = { it.streamId }) { stream ->
-                                FocusRow(
-                                    title = "${stream.num} ${stream.name}",
-                                    selected = stream.streamId == selectedM3uStream?.streamId,
-                                    onClick = {
-                                        if (selectedM3uStream?.streamId == stream.streamId) {
-                                            isFullScreen = true
-                                        } else {
-                                            selectedM3uStream = stream
+                            items(visibleM3uEntries, key = { "${it.number}_${it.url}" }) { entry ->
+                                val isSelected = entry.url == selectedM3uEntry?.url
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            if (isSelected) Color(0xFF1E3A5F) else Color.Transparent,
+                                            RoundedCornerShape(6.dp)
+                                        )
+                                        .clickable {
+                                            if (isSelected) {
+                                                isFullScreen = true
+                                            } else {
+                                                selectedM3uEntry = entry
+                                            }
                                         }
-                                    }
-                                )
+                                        .focusable()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AsyncImage(
+                                        model = entry.logo,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "${entry.number} ${entry.name}",
+                                        color = Color.White,
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
                         }
                         SectionTab.LIVE, SectionTab.FAVORITES -> {
