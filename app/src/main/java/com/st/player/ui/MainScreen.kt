@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -101,7 +102,7 @@ fun MainScreen(
     var seriesList by remember { mutableStateOf<List<SeriesItem>>(emptyList()) }
     var selectedSeriesCategoryId by remember { mutableStateOf<String?>(null) }
     var activeSeriesTitle by remember { mutableStateOf<String?>(null) }
-    var episodesBySeason by remember { mutableStateOf>>(emptyMap()) }
+    val episodesBySeason = remember { mutableStateMapOf<Int, List<EpisodeItem>>() }
     var selectedSeason by remember { mutableIntStateOf(1) }
     var selectedEpisodeTitle by remember { mutableStateOf("") }
     var selectedEpisodeUrl by remember { mutableStateOf("") }
@@ -496,12 +497,12 @@ fun MainScreen(
                                             statusMessage = "Bölümler yükleniyor..."
                                             runCatching {
                                                 val info = api.getSeriesInfo(item.seriesId)
-                                                val grouped: Map<Int, List<EpisodeItem>> = info.episodes
-                                                    .orEmpty()
-                                                    .mapKeys { (k, _) -> k.toIntOrNull() ?: 1 }
-                                                    .toSortedMap()
-                                                episodesBySeason = grouped
-                                                selectedSeason = grouped.keys.firstOrNull() ?: 1
+                                                episodesBySeason.clear()
+                                                info.episodes.orEmpty().forEach { (k, list) ->
+                                                    val seasonNum = k.toIntOrNull() ?: 1
+                                                    episodesBySeason[seasonNum] = list
+                                                }
+                                                selectedSeason = episodesBySeason.keys.minOrNull() ?: 1
                                                 activeSeriesTitle = item.name
                                                 statusMessage = null
                                             }.onFailure {
