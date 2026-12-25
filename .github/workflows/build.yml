@@ -19,19 +19,27 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Verify gradle.properties
-        run: |
-          ls -la
-          cat gradle.properties
-
-      - name: Ensure Gradle Wrapper exists and build Debug APK
+      - name: Organize source files into app module
         run: |
           set -e
-          if [ ! -f "./gradlew" ]; then
+          mkdir -p app/src/main/java/com/st/player/ui
+          mkdir -p app/src/main/java/com/st/player/network
+          mkdir -p app/src/main/java/com/st/player/model
+
+          [ -f MainActivity.kt ] && mv MainActivity.kt app/src/main/java/com/st/player/MainActivity.kt
+          [ -f MainScreen.kt ] && mv MainScreen.kt app/src/main/java/com/st/player/ui/MainScreen.kt
+          [ -f PlayerScreen.kt ] && mv PlayerScreen.kt app/src/main/java/com/st/player/ui/PlayerScreen.kt
+          [ -f XtreamApi.kt ] && mv XtreamApi.kt app/src/main/java/com/st/player/network/XtreamApi.kt
+          [ -f XtreamModels.kt ] && mv XtreamModels.kt app/src/main/java/com/st/player/model/XtreamModels.kt
+
+      - name: Ensure Gradle Wrapper and build Debug APK
+        run: |
+          set -e
+          if [ ! -f "./gradlew" ] || [ ! -f "gradle/wrapper/gradle-wrapper.jar" ]; then
             gradle wrapper --gradle-version 8.9 --distribution-type all --no-daemon
           fi
           chmod +x ./gradlew
-          ./gradlew assembleDebug -Dorg.gradle.project.android.useAndroidX=true --no-daemon
+          ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
