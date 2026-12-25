@@ -116,6 +116,7 @@ fun MainScreen(
     }
 
     var favorites by remember { mutableStateOf<Set<Int>>(prefs.getFavorites()) }
+    var m3uFavorites by remember { mutableStateOf<Set<String>>(prefs.getM3uFavorites()) }
     val lastStreamId = remember { prefs.getLastLiveStreamId() }
 
     var liveCategories by remember { mutableStateOf<List<LiveCategory>>(emptyList()) }
@@ -188,8 +189,9 @@ fun MainScreen(
                             selectedLiveCategoryId = catId
                             val loaded = targetApi.getLiveStreams(catId)
                             liveStreams = loaded
-                            if (selectedLiveStream == null && lastStreamId != null) {
+                            if (selectedLiveStream == null) {
                                 selectedLiveStream = loaded.firstOrNull { it.streamId == lastStreamId }
+                                    ?: loaded.firstOrNull()
                             }
                         }
                         statusMessage = if (cats.isEmpty()) "Canlı kategori bulunamadı." else null
@@ -432,13 +434,20 @@ fun MainScreen(
     }
     val resumePositionMs = if (!isLiveTab) prefs.getPlaybackPosition(mediaResumeKey) else 0L
 
-    val m3uGroups = remember(m3uEntries) {
-        listOf("Tümü") + m3uEntries.map { it.group.ifBlank { "Genel" } }.distinct().sorted()
+    val m3uGroups = remember(m3uEntries, m3uFavorites) {
+        val base = listOf("Tümü") + m3uEntries.map { it.group.ifBlank { "Genel" } }.distinct().sorted()
+        if (m3uFavorites.isNotEmpty()) base + "Favoriler" else base
     }
-    val visibleM3uEntries = remember(m3uEntries, selectedM3uGroup, searchQuery) {
+    val visibleM3uEntries = remember(m3uEntries, selectedM3uGroup, searchQuery, m3uFavorites) {
         val q = searchQuery.trim().lowercase()
         m3uEntries
-            .filter { selectedM3uGroup == "Tümü" || it.group == selectedM3uGroup }
+            .filter {
+                when (selectedM3uGroup) {
+                    "Tümü" -> true
+                    "Favoriler" -> m3uFavorites.contains(it.url)
+                    else -> it.group == selectedM3uGroup
+                }
+            }
             .filter { q.isEmpty() || it.name.lowercase().contains(q) || it.group.lowercase().contains(q) }
     }
 
@@ -601,7 +610,11 @@ fun MainScreen(
                     when (activeTab) {
                         SectionTab.M3U -> {
                             items(m3uGroups, key = { it }) { group ->
-                                val count = if (group == "Tümü") m3uEntries.size else m3uEntries.count { it.group == group }
+                                val count = when (group) {
+                                    "Tümü" -> m3uEntries.size
+                                    "Favoriler" -> m3uEntries.count { m3uFavorites.contains(it.url) }
+                                    else -> m3uEntries.count { it.group == group }
+                                }
                                 FocusRow(
                                     title = "$group ($count)",
                                     selected = group == selectedM3uGroup,
@@ -670,6 +683,7 @@ fun MainScreen(
                         SectionTab.M3U -> {
                             items(visibleM3uEntries, key = { "${it.number}_${it.url}" }) { entry ->
                                 val isSelected = entry.url == selectedM3uEntry?.url
+                                val isFav = m3uFavorites.contains(entry.url)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -701,6 +715,14 @@ fun MainScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = if (isFav) "★" else "☆",
+                                        color = Color(0xFFFFD54F),
+                                        fontSize = 18.sp,
+                                        modifier = Modifier
+                                            .clickable { m3uFavorites = prefs.toggleM3uFavorite(entry.url) }
+                                            .padding(horizontal = 6.dp)
                                     )
                                 }
                             }
