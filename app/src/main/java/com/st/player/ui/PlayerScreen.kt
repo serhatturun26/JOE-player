@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,15 +52,25 @@ fun VideoPlayer(
     epgSubtitle: String = "",
     channelNumber: Int? = null,
     enableRemoteZapping: Boolean = false,
+    showOsdInitially: Boolean = true,
     onZapPrev: () -> Unit = {},
     onZapNext: () -> Unit = {},
     onExitFullScreen: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var showOsd by remember(streamUrl, title) { mutableStateOf(true) }
+    var showOsd by remember(streamUrl, title, showOsdInitially) { mutableStateOf(showOsdInitially && title.isNotEmpty()) }
     var playbackError by remember(streamUrl) { mutableStateOf<String?>(null) }
-    var retryNonce by remember(streamUrl) { mutableStateOf(0) }
+    var retryNonce by remember(streamUrl) { mutableIntStateOf(0) }
+    var resizeModeIndex by remember { mutableIntStateOf(0) }
+
+    val resizeModes = remember {
+        listOf(
+            AspectRatioFrameLayout.RESIZE_MODE_FIT to "FIT",
+            AspectRatioFrameLayout.RESIZE_MODE_FILL to "FILL",
+            AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "ZOOM"
+        )
+    }
 
     val exoPlayer = remember {
         ExoPlayer.Builder(context).build().apply {
@@ -91,7 +103,9 @@ fun VideoPlayer(
             exoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(streamUrl)))
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
-            showOsd = true
+            if (showOsdInitially && title.isNotEmpty()) {
+                showOsd = true
+            }
         }
     }
 
@@ -128,26 +142,31 @@ fun VideoPlayer(
                         } else false
                     }
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                        showOsd = !showOsd
+                        if (title.isNotEmpty()) showOsd = !showOsd
                         true
                     }
                     else -> false
                 }
             }
-            .clickable { showOsd = !showOsd }
+            .clickable {
+                if (title.isNotEmpty()) showOsd = !showOsd
+            }
     ) {
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     player = exoPlayer
                     useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    resizeMode = resizeModes[resizeModeIndex].first
                     keepScreenOn = true
                     layoutParams = FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
                 }
+            },
+            update = { view ->
+                view.resizeMode = resizeModes[resizeModeIndex].first
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -156,7 +175,7 @@ fun VideoPlayer(
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .background(Color(0xDD101828))
+                    .background(Color(0xDD101828), RoundedCornerShape(8.dp))
                     .padding(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -172,7 +191,7 @@ fun VideoPlayer(
                     color = Color.Black,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
-                        .background(Color(0xFF00E5FF))
+                        .background(Color(0xFF00E5FF), RoundedCornerShape(6.dp))
                         .clickable { retryNonce++ }
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 )
@@ -184,7 +203,7 @@ fun VideoPlayer(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .background(Color(0xCC0A0F1A))
+                    .background(Color(0xD90A0F1A))
                     .padding(horizontal = 24.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -211,15 +230,26 @@ fun VideoPlayer(
                         fontSize = 12.sp
                     )
                 }
-                if (enableRemoteZapping) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "ÇIKIŞ",
-                        color = Color.White,
+                        text = resizeModes[resizeModeIndex].second,
+                        color = Color(0xFF00E5FF),
+                        fontWeight = FontWeight.Bold,
                         modifier = Modifier
-                            .background(Color(0xFF1E3A5F))
-                            .clickable { onExitFullScreen() }
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                            .background(Color(0xFF162236), RoundedCornerShape(6.dp))
+                            .clickable { resizeModeIndex = (resizeModeIndex + 1) % resizeModes.size }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     )
+                    if (enableRemoteZapping) {
+                        Text(
+                            text = "ÇIKIŞ",
+                            color = Color.White,
+                            modifier = Modifier
+                                .background(Color(0xFF1E3A5F), RoundedCornerShape(6.dp))
+                                .clickable { onExitFullScreen() }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
                 }
             }
         }
