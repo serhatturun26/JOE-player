@@ -73,6 +73,12 @@ class PrefsStorage(context: Context) {
         return if (current != null) listOf(current) else emptyList()
     }
 
+    fun saveM3uUrl(url: String) {
+        prefs.edit().putString("m3u_url", url.trim()).apply()
+    }
+
+    fun getM3uUrl(): String = prefs.getString("m3u_url", "").orEmpty()
+
     fun saveLastLiveStreamId(streamId: Int) {
         prefs.edit().putInt("last_live_stream_id", streamId).apply()
     }
