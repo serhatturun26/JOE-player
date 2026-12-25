@@ -1,0 +1,553 @@
+package com.st.player.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.st.player.data.PrefsStorage
+import com.st.player.model.EpisodeItem
+import com.st.player.model.LiveCategory
+import com.st.player.model.LiveStream
+import com.st.player.model.SeriesCategory
+import com.st.player.model.SeriesItem
+import com.st.player.model.VodCategory
+import com.st.player.model.VodStream
+import com.st.player.model.XtreamCredentials
+import com.st.player.network.XtreamApi
+import kotlinx.coroutines.launch
+
+private enum class SectionTab(val label: String) {
+    LIVE("Canlı TV"),
+    VOD("Filmler"),
+    SERIES("Diziler"),
+    FAVORITES("Favoriler")
+}
+
+@Composable
+fun MainScreen(
+    prefs: PrefsStorage,
+    initialCredentials: XtreamCredentials?
+) {
+    val scope = rememberCoroutineScope()
+
+    var credentials by remember { mutableStateOf(initialCredentials) }
+    var serverInput by remember { mutableStateOf(initialCredentials?.serverUrl ?: "") }
+    var userInput by remember { mutableStateOf(initialCredentials?.username ?: "") }
+    var passInput by remember { mutableStateOf(initialCredentials?.password ?: "") }
+    var showLogin by remember { mutableStateOf(initialCredentials == null) }
+
+    var activeTab by remember { mutableStateOf(SectionTab.LIVE) }
+    var searchQuery by remember { mutableStateOf("") }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    var favorites by remember { mutableStateOf(prefs.getFavorites()) }
+
+    // Canlı TV
+    var liveCategories by remember { mutableStateOf<List<LiveCategory>>(emptyList()) }
+    var liveStreams by remember { mutableStateOf<List<LiveStream>>(emptyList()) }
+    var selectedLiveCategoryId by remember { mutableStateOf<String?>(null) }
+    var selectedLiveStream by remember { mutableStateOf<LiveStream?>(null) }
+
+    // VOD
+    var vodCategories by remember { mutableStateOf<List<VodCategory>>(emptyList()) }
+    var vodStreams by remember { mutableStateOf<List<VodStream>>(emptyList()) }
+    var selectedVodCategoryId by remember { mutableStateOf<String?>(null) }
+    var selectedVodUrl by remember { mutableStateOf("") }
+    var selectedVodTitle by remember { mutableStateOf("") }
+
+    // Diziler
+    var seriesCategories by remember { mutableStateOf<List<SeriesCategory>>(emptyList()) }
+    var seriesList by remember { mutableStateOf<List<SeriesItem>>(emptyList()) }
+    var selectedSeriesCategoryId by remember { mutableStateOf<String?>(null) }
+    var episodes by remember { mutableStateOf<List<EpisodeItem>>(emptyList()) }
+    var selectedEpisodeTitle by remember { mutableStateOf("") }
+    var selectedEpisodeUrl by remember { mutableStateOf("") }
+
+    var isFullScreen by remember { mutableStateOf(false) }
+
+    val api = remember(credentials) { credentials?.let { XtreamApi(it) } }
+
+    fun loadTabData(targetApi: XtreamApi, tab: SectionTab) {
+        scope.launch {
+            statusMessage = "Yükleniyor..."
+            try {
+                when (tab) {
+                    SectionTab.LIVE, SectionTab.FAVORITES -> {
+                        val cats = targetApi.getLiveCategories()
+                        liveCategories = cats
+                        val catId = selectedLiveCategoryId ?: cats.firstOrNull()?.categoryId
+                        if (catId != null) {
+                            selectedLiveCategoryId = catId
+                            liveStreams = targetApi.getLiveStreams(catId)
+                        }
+                    }
+                    SectionTab.VOD -> {
+                        val cats = targetApi.getVodCategories()
+                        vodCategories = cats
+                        val catId = cats.firstOrNull()?.categoryId
+                        if (catId != null) {
+                            selectedVodCategoryId = catId
+                            vodStreams = targetApi.getVodStreams(catId)
+                        }
+                    }
+                    SectionTab.SERIES -> {
+                        val cats = targetApi.getSeriesCategories()
+                        seriesCategories = cats
+                        val catId = cats.firstOrNull()?.categoryId
+                        if (catId != null) {
+                            selectedSeriesCategoryId = catId
+                            seriesList = targetApi.getSeriesList(catId)
+                        }
+                    }
+                }
+                statusMessage = null
+            } catch (e: Exception) {
+                statusMessage = "Bağlantı hatası: ${e.message}"
+            }
+        }
+    }
+
+    LaunchedEffect(api) {
+        if (api != null) {
+            loadTabData(api, activeTab)
+        }
+    }
+
+    if (showLogin || api == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0A0F1A)),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(440.dp)
+                    .background(Color(0xFF121B2B), RoundedCornerShape(10.dp))
+                    .border(1.dp, Color(0xFF00E5FF), RoundedCornerShape(10.dp))
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "ST PLAYER • XTREAM GİRİŞ",
+                    color = Color(0xFF00E5FF),
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                OutlinedTextField(
+                    value = serverInput,
+                    onValueChange = { serverInput = it },
+                    label = { Text("Sunucu URL (http://...:8080)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = userInput,
+                    onValueChange = { userInput = it },
+                    label = { Text("Kullanıcı Adı") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = passInput,
+                    onValueChange = { passInput = it },
+                    label = { Text("Şifre") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (statusMessage != null) {
+                    Text(text = statusMessage!!, color = Color(0xFFFF6B6B), fontSize = 13.sp)
+                }
+                Button(
+                    onClick = {
+                        val creds = XtreamCredentials(serverInput, userInput, passInput)
+                        prefs.saveCredentials(creds)
+                        credentials = creds
+                        showLogin = false
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Kaydet ve Bağlan")
+                }
+            }
+        }
+        return
+    }
+
+    val activePlayUrl = when (activeTab) {
+        SectionTab.LIVE, SectionTab.FAVORITES -> selectedLiveStream?.let { api.buildLiveStreamUrl(it.streamId) } ?: ""
+        SectionTab.VOD -> selectedVodUrl
+        SectionTab.SERIES -> selectedEpisodeUrl
+    }
+    val activePlayTitle = when (activeTab) {
+        SectionTab.LIVE, SectionTab.FAVORITES -> selectedLiveStream?.name ?: ""
+        SectionTab.VOD -> selectedVodTitle
+        SectionTab.SERIES -> selectedEpisodeTitle
+    }
+    val activeChannelNum = if (activeTab == SectionTab.LIVE || activeTab == SectionTab.FAVORITES) selectedLiveStream?.num else null
+
+    fun zapLive(delta: Int) {
+        if (liveStreams.isEmpty() || selectedLiveStream == null) return
+        val idx = liveStreams.indexOfFirst { it.streamId == selectedLiveStream!!.streamId }
+        if (idx == -1) return
+        val nextIdx = (idx + delta + liveStreams.size) % liveStreams.size
+        selectedLiveStream = liveStreams[nextIdx]
+    }
+
+    if (isFullScreen && activePlayUrl.isNotEmpty()) {
+        VideoPlayer(
+            streamUrl = activePlayUrl,
+            title = activePlayTitle,
+            channelNumber = activeChannelNum,
+            enableRemoteZapping = (activeTab == SectionTab.LIVE || activeTab == SectionTab.FAVORITES),
+            onZapPrev = { zapLive(-1) },
+            onZapNext = { zapLive(1) },
+            onExitFullScreen = { isFullScreen = false }
+        )
+        return
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0A0F1A))
+    ) {
+        // Üst Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .background(Color(0xFF101828))
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("ST PLAYER", color = Color(0xFF00E5FF), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                SectionTab.entries.forEach { tab ->
+                    val selected = tab == activeTab
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                if (selected) Color(0xFF1E3A5F) else Color(0xFF162236),
+                                RoundedCornerShape(6.dp)
+                            )
+                            .border(
+                                if (selected) 1.dp else 0.dp,
+                                if (selected) Color(0xFF00E5FF) else Color.Transparent,
+                                RoundedCornerShape(6.dp)
+                            )
+                            .clickable {
+                                activeTab = tab
+                                loadTabData(api, tab)
+                            }
+                            .focusable()
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(tab.label, color = Color.White, fontSize = 13.sp)
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Ara...", fontSize = 13.sp) },
+                    singleLine = true,
+                    modifier = Modifier.width(180.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .background(Color(0xFF1E3A5F), RoundedCornerShape(6.dp))
+                        .clickable { showLogin = true }
+                        .focusable()
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Text("Hesap", color = Color.White, fontSize = 13.sp)
+                }
+            }
+        }
+
+        if (statusMessage != null) {
+            Text(
+                text = statusMessage!!,
+                color = Color(0xFF00E5FF),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+        }
+
+        // 3 Sütunlu Gövde
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Sütun 1: Kategoriler
+            LazyColumn(
+                modifier = Modifier
+                    .weight(0.24f)
+                    .fillMaxHeight()
+                    .background(Color(0xFF121B2B), RoundedCornerShape(8.dp))
+                    .padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                when (activeTab) {
+                    SectionTab.LIVE, SectionTab.FAVORITES -> {
+                        items(liveCategories, key = { it.categoryId }) { cat ->
+                            FocusRow(
+                                title = cat.categoryName,
+                                selected = cat.categoryId == selectedLiveCategoryId,
+                                onClick = {
+                                    selectedLiveCategoryId = cat.categoryId
+                                    scope.launch {
+                                        runCatching { liveStreams = api.getLiveStreams(cat.categoryId) }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    SectionTab.VOD -> {
+                        items(vodCategories, key = { it.categoryId }) { cat ->
+                            FocusRow(
+                                title = cat.categoryName,
+                                selected = cat.categoryId == selectedVodCategoryId,
+                                onClick = {
+                                    selectedVodCategoryId = cat.categoryId
+                                    scope.launch {
+                                        runCatching { vodStreams = api.getVodStreams(cat.categoryId) }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    SectionTab.SERIES -> {
+                        items(seriesCategories, key = { it.categoryId }) { cat ->
+                            FocusRow(
+                                title = cat.categoryName,
+                                selected = cat.categoryId == selectedSeriesCategoryId,
+                                onClick = {
+                                    selectedSeriesCategoryId = cat.categoryId
+                                    scope.launch {
+                                        runCatching { seriesList = api.getSeriesList(cat.categoryId) }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Sütun 2: İçerik Listesi
+            LazyColumn(
+                modifier = Modifier
+                    .weight(0.36f)
+                    .fillMaxHeight()
+                    .background(Color(0xFF121B2B), RoundedCornerShape(8.dp))
+                    .padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                val q = searchQuery.trim().lowercase()
+                when (activeTab) {
+                    SectionTab.LIVE, SectionTab.FAVORITES -> {
+                        val filtered = liveStreams
+                            .filter { activeTab != SectionTab.FAVORITES || favorites.contains(it.streamId) }
+                            .filter { q.isEmpty() || it.name.lowercase().contains(q) }
+
+                        items(filtered, key = { it.streamId }) { stream ->
+                            val isFav = favorites.contains(stream.streamId)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        if (stream.streamId == selectedLiveStream?.streamId) Color(0xFF1E3A5F) else Color.Transparent,
+                                        RoundedCornerShape(6.dp)
+                                    )
+                                    .clickable {
+                                        if (selectedLiveStream?.streamId == stream.streamId) {
+                                            isFullScreen = true
+                                        } else {
+                                            selectedLiveStream = stream
+                                        }
+                                    }
+                                    .focusable()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AsyncImage(
+                                    model = stream.streamIcon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "${stream.num} ${stream.name}",
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = if (isFav) "★" else "☆",
+                                    color = Color(0xFFFFD54F),
+                                    fontSize = 18.sp,
+                                    modifier = Modifier
+                                        .clickable { favorites = prefs.toggleFavorite(stream.streamId) }
+                                        .padding(horizontal = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                    SectionTab.VOD -> {
+                        val filtered = vodStreams.filter { q.isEmpty() || it.name.lowercase().contains(q) }
+                        items(filtered, key = { it.streamId }) { vod ->
+                            FocusRow(
+                                title = vod.name,
+                                selected = selectedVodTitle == vod.name,
+                                onClick = {
+                                    selectedVodTitle = vod.name
+                                    selectedVodUrl = api.buildVodStreamUrl(vod.streamId, vod.containerExtension)
+                                    isFullScreen = true
+                                }
+                            )
+                        }
+                    }
+                    SectionTab.SERIES -> {
+                        val filtered = seriesList.filter { q.isEmpty() || it.name.lowercase().contains(q) }
+                        items(filtered, key = { it.seriesId }) { item ->
+                            FocusRow(
+                                title = item.name,
+                                selected = false,
+                                onClick = {
+                                    scope.launch {
+                                        runCatching {
+                                            val info = api.getSeriesInfo(item.seriesId)
+                                            val allEps = info.episodes?.values?.flatten().orEmpty()
+                                            episodes = allEps
+                                            if (allEps.isNotEmpty()) {
+                                                val ep = allEps.first()
+                                                selectedEpisodeTitle = "${item.name} - S${ep.episodeNum} ${ep.title}"
+                                                selectedEpisodeUrl = api.buildSeriesStreamUrl(ep.id, ep.containerExtension)
+                                                isFullScreen = true
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Sütun 3: Canlı Önizleme
+            Box(
+                modifier = Modifier
+                    .weight(0.40f)
+                    .fillMaxHeight()
+                    .background(Color.Black, RoundedCornerShape(8.dp))
+                    .border(1.dp, Color(0xFF263248), RoundedCornerShape(8.dp))
+                    .clickable {
+                        if (activePlayUrl.isNotEmpty()) isFullScreen = true
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                if (activePlayUrl.isNotEmpty()) {
+                    VideoPlayer(
+                        streamUrl = activePlayUrl,
+                        title = activePlayTitle,
+                        channelNumber = activeChannelNum
+                    )
+                } else {
+                    Text(
+                        text = "Önizleme için yayın seçin\n(Tekrar OK ile tam ekran)",
+                        color = Color.Gray,
+                        fontSize = 14.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FocusRow(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused }
+            .border(
+                width = if (focused) 2.dp else 0.dp,
+                color = if (focused) Color(0xFF00E5FF) else Color.Transparent,
+                shape = RoundedCornerShape(6.dp)
+            )
+            .background(
+                color = when {
+                    focused -> Color(0xFF1E3A5F)
+                    selected -> Color(0xFF1A2942)
+                    else -> Color.Transparent
+                },
+                shape = RoundedCornerShape(6.dp)
+            )
+            .clickable(onClick = onClick)
+            .focusable()
+            .padding(horizontal = 12.dp, vertical = 11.dp)
+    ) {
+        Text(
+            text = title,
+            color = if (focused || selected) Color.White else Color(0xFFB0BEC5),
+            fontSize = 14.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
