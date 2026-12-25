@@ -90,6 +90,7 @@ fun MainScreen(
     val scope = rememberCoroutineScope()
 
     var credentials by remember { mutableStateOf<XtreamCredentials?>(initialCredentials) }
+    var savedAccounts by remember { mutableStateOf(prefs.getSavedAccounts()) }
     var serverInput by remember { mutableStateOf(initialCredentials?.serverUrl.orEmpty()) }
     var userInput by remember { mutableStateOf(initialCredentials?.username.orEmpty()) }
     var passInput by remember { mutableStateOf(initialCredentials?.password.orEmpty()) }
@@ -105,6 +106,7 @@ fun MainScreen(
     }
 
     var favorites by remember { mutableStateOf<Set<Int>>(prefs.getFavorites()) }
+    val lastStreamId = remember { prefs.getLastLiveStreamId() }
 
     var liveCategories by remember { mutableStateOf<List<LiveCategory>>(emptyList()) }
     var liveStreams by remember { mutableStateOf<List<LiveStream>>(emptyList()) }
@@ -142,7 +144,11 @@ fun MainScreen(
                         val catId = selectedLiveCategoryId ?: cats.firstOrNull()?.categoryId
                         if (catId != null) {
                             selectedLiveCategoryId = catId
-                            liveStreams = targetApi.getLiveStreams(catId)
+                            val loaded = targetApi.getLiveStreams(catId)
+                            liveStreams = loaded
+                            if (selectedLiveStream == null && lastStreamId != null) {
+                                selectedLiveStream = loaded.firstOrNull { it.streamId == lastStreamId }
+                            }
                         }
                         statusMessage = if (cats.isEmpty()) "Canlı kategori bulunamadı." else null
                     }
@@ -159,7 +165,7 @@ fun MainScreen(
                     SectionTab.SERIES -> {
                         val cats = targetApi.getSeriesCategories()
                         seriesCategories = cats
-                        val catId = selectedSeriesCategoryId ?: cats.firstOrNull()?.categoryId
+                        val catId = cats.firstOrNull()?.categoryId
                         if (catId != null) {
                             selectedSeriesCategoryId = catId
                             seriesList = targetApi.getSeriesList(catId)
@@ -181,6 +187,9 @@ fun MainScreen(
 
     LaunchedEffect(api, selectedLiveStream?.streamId) {
         val streamId = selectedLiveStream?.streamId
+        if (streamId != null) {
+            prefs.saveLastLiveStreamId(streamId)
+        }
         currentEpg = if (api != null && streamId != null) {
             api.getShortEpg(streamId, limit = 2)
         } else {
@@ -197,7 +206,7 @@ fun MainScreen(
         ) {
             Column(
                 modifier = Modifier
-                    .width(440.dp)
+                    .width(460.dp)
                     .background(Color(0xFF121B2B), RoundedCornerShape(10.dp))
                     .border(1.dp, Color(0xFF00E5FF), RoundedCornerShape(10.dp))
                     .padding(24.dp),
@@ -209,6 +218,43 @@ fun MainScreen(
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold
                 )
+
+                if (savedAccounts.isNotEmpty()) {
+                    Text(
+                        text = "Kayıtlı Hesaplar",
+                        color = Color(0xFFB0BEC5),
+                        fontSize = 12.sp
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(savedAccounts) { acc ->
+                            Box(
+                                modifier = Modifier
+                                    .background(Color(0xFF1A2942), RoundedCornerShape(6.dp))
+                                    .border(1.dp, Color(0xFF263248), RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        serverInput = acc.serverUrl
+                                        userInput = acc.username
+                                        passInput = acc.password
+                                        prefs.saveCredentials(acc)
+                                        savedAccounts = prefs.getSavedAccounts()
+                                        credentials = acc
+                                        selectedLiveStream = null
+                                        showLogin = false
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "${acc.username} @ ${acc.serverUrl.removePrefix("http://").removePrefix("https://")}",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = serverInput,
                     onValueChange = { newValue: String -> serverInput = newValue },
@@ -241,7 +287,9 @@ fun MainScreen(
                         val normalizedUrl = if (raw.startsWith("http")) raw else "http://$raw"
                         val creds = XtreamCredentials(normalizedUrl, userInput.trim(), passInput.trim())
                         prefs.saveCredentials(creds)
+                        savedAccounts = prefs.getSavedAccounts()
                         credentials = creds
+                        selectedLiveStream = null
                         showLogin = false
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -287,6 +335,7 @@ fun MainScreen(
             epgSubtitle = epgSubtitle,
             channelNumber = activeChannelNum,
             enableRemoteZapping = (activeTab == SectionTab.LIVE || activeTab == SectionTab.FAVORITES),
+            showOsdInitially = true,
             onZapPrev = { zapLive(-1) },
             onZapNext = { zapLive(1) },
             onExitFullScreen = { isFullScreen = false }
@@ -551,9 +600,10 @@ fun MainScreen(
                         if (activePlayUrl.isNotEmpty()) {
                             VideoPlayer(
                                 streamUrl = activePlayUrl,
-                                title = "",
-                                epgSubtitle = "",
-                                channelNumber = null
+                                title = activePlayTitle,
+                                epgSubtitle = epgSubtitle,
+                                channelNumber = activeChannelNum,
+                                showOsdInitially = false
                             )
                         } else {
                             Text(
