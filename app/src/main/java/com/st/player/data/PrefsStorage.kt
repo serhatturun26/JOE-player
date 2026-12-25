@@ -30,6 +30,30 @@ class PrefsStorage(context: Context) {
             .apply()
     }
 
+    fun removeAccount(target: XtreamCredentials): List<XtreamCredentials> {
+        val remaining = getSavedAccounts().filterNot {
+            it.serverUrl.equals(target.serverUrl, ignoreCase = true) &&
+                it.username.equals(target.username, ignoreCase = true)
+        }
+        prefs.edit()
+            .putString("saved_accounts_json", gson.toJson(remaining))
+            .apply()
+
+        val active = loadCredentials()
+        if (active != null &&
+            active.serverUrl.equals(target.serverUrl, ignoreCase = true) &&
+            active.username.equals(target.username, ignoreCase = true)
+        ) {
+            val next = remaining.firstOrNull()
+            prefs.edit()
+                .putString("server_url", next?.serverUrl.orEmpty())
+                .putString("username", next?.username.orEmpty())
+                .putString("password", next?.password.orEmpty())
+                .apply()
+        }
+        return remaining
+    }
+
     fun loadCredentials(): XtreamCredentials? {
         val url = prefs.getString("server_url", "")?.trim().orEmpty()
         val user = prefs.getString("username", "")?.trim().orEmpty()
