@@ -511,6 +511,16 @@ fun MainScreen(
                     singleLine = true,
                     modifier = Modifier.width(150.dp)
                 )
+                if (searchQuery.isNotEmpty()) {
+                    Text(
+                        text = "×",
+                        color = Color(0xFFFF6B6B),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable { searchQuery = "" }
+                            .padding(horizontal = 4.dp)
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .background(Color(0xFF162236), RoundedCornerShape(6.dp))
@@ -559,7 +569,7 @@ fun MainScreen(
                         SectionTab.M3U -> {
                             item {
                                 FocusRow(
-                                    title = "M3U Listesi (${m3uStreams.size})",
+                                    title = "Tümü (${m3uStreams.size})",
                                     selected = true,
                                     onClick = { loadM3uPlaylist(m3uInput) }
                                 )
