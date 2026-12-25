@@ -7,6 +7,7 @@ import android.widget.FrameLayout
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -81,6 +83,10 @@ fun VideoPlayer(
     var audioOptions by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     var audioIndex by remember { mutableIntStateOf(0) }
     var subtitlesEnabled by remember { mutableStateOf(true) }
+
+    val sleepMinutesOptions = remember { listOf(0, 15, 30, 60, 90) }
+    var sleepOptionIndex by remember { mutableIntStateOf(0) }
+    var remainingSleepSeconds by remember { mutableIntStateOf(0) }
 
     val resizeModes = remember {
         listOf(
@@ -177,6 +183,17 @@ fun VideoPlayer(
         }
     }
 
+    LaunchedEffect(remainingSleepSeconds) {
+        if (remainingSleepSeconds > 0) {
+            delay(1_000L)
+            remainingSleepSeconds -= 1
+            if (remainingSleepSeconds == 0) {
+                exoPlayer.pause()
+                sleepOptionIndex = 0
+            }
+        }
+    }
+
     LaunchedEffect(showOsd, streamUrl) {
         if (showOsd) {
             delay(5000)
@@ -213,6 +230,12 @@ fun VideoPlayer(
         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
             .build()
+    }
+
+    fun cycleSleepTimer() {
+        sleepOptionIndex = (sleepOptionIndex + 1) % sleepMinutesOptions.size
+        val mins = sleepMinutesOptions[sleepOptionIndex]
+        remainingSleepSeconds = mins * 60
     }
 
     Box(
@@ -346,13 +369,23 @@ fun VideoPlayer(
                         )
                     }
                     Spacer(modifier = Modifier.height(2.dp))
+                    val sleepText = if (remainingSleepSeconds > 0) {
+                        " • Uyku: ${remainingSleepSeconds / 60}dk"
+                    } else ""
                     Text(
-                        text = if (enableRemoteZapping) "0-9: Kanal • Yukarı/Aşağı: Zap • Geri: Liste" else "Tam ekran için OK/Tıkla",
+                        text = if (enableRemoteZapping) {
+                            "0-9: Kanal • Yukarı/Aşağı: Zap • Geri: Liste$sleepText"
+                        } else {
+                            "Tam ekran için OK/Tıkla$sleepText"
+                        },
                         color = Color(0xFF00E5FF),
                         fontSize = 12.sp
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     val audioLabel = audioOptions.getOrNull(audioIndex)?.label ?: "Ses"
                     Text(
                         text = "SES: $audioLabel",
@@ -370,6 +403,18 @@ fun VideoPlayer(
                         modifier = Modifier
                             .background(Color(0xFF162236), RoundedCornerShape(6.dp))
                             .clickable { toggleSubtitles() }
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                    val timerLabel = if (remainingSleepSeconds > 0) {
+                        "UYKU: ${remainingSleepSeconds / 60}dk"
+                    } else "UYKU: KAPALI"
+                    Text(
+                        text = timerLabel,
+                        color = Color(0xFFFFD54F),
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .background(Color(0xFF162236), RoundedCornerShape(6.dp))
+                            .clickable { cycleSleepTimer() }
                             .padding(horizontal = 10.dp, vertical = 8.dp)
                     )
                     Text(
