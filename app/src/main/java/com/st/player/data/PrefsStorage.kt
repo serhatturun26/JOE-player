@@ -82,6 +82,17 @@ class PrefsStorage(context: Context) {
         return if (id > 0) id else null
     }
 
+    fun savePlaybackPosition(mediaKey: String, positionMs: Long) {
+        if (mediaKey.isBlank()) return
+        val safePos = if (positionMs < 15_000L) 0L else positionMs
+        prefs.edit().putLong("pos_${mediaKey.hashCode()}", safePos).apply()
+    }
+
+    fun getPlaybackPosition(mediaKey: String): Long {
+        if (mediaKey.isBlank()) return 0L
+        return prefs.getLong("pos_${mediaKey.hashCode()}", 0L)
+    }
+
     fun getFavorites(): Set<Int> =
         prefs.getStringSet("fav_streams", emptySet())
             ?.mapNotNull { it.toIntOrNull() }
