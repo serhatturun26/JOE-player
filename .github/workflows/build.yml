@@ -27,19 +27,11 @@ jobs:
       - name: Ensure Gradle Wrapper exists and build Debug APK
         run: |
           set -e
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug --no-daemon
-          else
-            if command -v gradle >/dev/null 2>&1; then
-              gradle wrapper --gradle-version 8.9 --distribution-type all --no-daemon
-              chmod +x ./gradlew
-              ./gradlew assembleDebug --no-daemon
-            else
-              echo "gradlew bulunamadi ve sistemde gradle kurulu degil."
-              exit 1
-            fi
+          if [ ! -f "./gradlew" ]; then
+            gradle wrapper --gradle-version 8.9 --distribution-type all --no-daemon
           fi
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
