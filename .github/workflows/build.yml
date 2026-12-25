@@ -32,13 +32,21 @@ jobs:
           [ -f XtreamApi.kt ] && mv XtreamApi.kt app/src/main/java/com/st/player/network/XtreamApi.kt
           [ -f XtreamModels.kt ] && mv XtreamModels.kt app/src/main/java/com/st/player/model/XtreamModels.kt
 
-      - name: Ensure Gradle Wrapper and build Debug APK
+      - name: Ensure gradle.properties and Gradle Wrapper
         run: |
           set -e
+          cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClasses=true
+          kotlin.code.style=official
+          EOF
+
           if [ ! -f "./gradlew" ] || [ ! -f "gradle/wrapper/gradle-wrapper.jar" ]; then
             gradle wrapper --gradle-version 8.9 --distribution-type all --no-daemon
           fi
           chmod +x ./gradlew
+          ./gradlew --version
           ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK artifact
