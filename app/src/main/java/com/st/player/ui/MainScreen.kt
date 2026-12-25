@@ -73,24 +73,26 @@ fun MainScreen(
 
     var activeTab by remember { mutableStateOf(SectionTab.LIVE) }
     var searchQuery by remember { mutableStateOf("") }
-    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var statusMessage by remember {
+        mutableStateOf(
+            if (initialCredentials == null) "Xtream hesabı girilmemiş. Sağ üstten Hesap'a bas."
+            else "Sunucuya bağlanılıyor..."
+        )
+    }
 
     var favorites by remember { mutableStateOf(prefs.getFavorites()) }
 
-    // Canlı TV
     var liveCategories by remember { mutableStateOf<List<LiveCategory>>(emptyList()) }
     var liveStreams by remember { mutableStateOf<List<LiveStream>>(emptyList()) }
     var selectedLiveCategoryId by remember { mutableStateOf<String?>(null) }
     var selectedLiveStream by remember { mutableStateOf<LiveStream?>(null) }
 
-    // VOD
     var vodCategories by remember { mutableStateOf<List<VodCategory>>(emptyList()) }
     var vodStreams by remember { mutableStateOf<List<VodStream>>(emptyList()) }
     var selectedVodCategoryId by remember { mutableStateOf<String?>(null) }
     var selectedVodUrl by remember { mutableStateOf("") }
     var selectedVodTitle by remember { mutableStateOf("") }
 
-    // Diziler
     var seriesCategories by remember { mutableStateOf<List<SeriesCategory>>(emptyList()) }
     var seriesList by remember { mutableStateOf<List<SeriesItem>>(emptyList()) }
     var selectedSeriesCategoryId by remember { mutableStateOf<String?>(null) }
@@ -115,6 +117,7 @@ fun MainScreen(
                             selectedLiveCategoryId = catId
                             liveStreams = targetApi.getLiveStreams(catId)
                         }
+                        statusMessage = if (cats.isEmpty()) "Canlı kategori bulunamadı." else null
                     }
                     SectionTab.VOD -> {
                         val cats = targetApi.getVodCategories()
@@ -124,6 +127,7 @@ fun MainScreen(
                             selectedVodCategoryId = catId
                             vodStreams = targetApi.getVodStreams(catId)
                         }
+                        statusMessage = if (cats.isEmpty()) "Film kategorisi bulunamadı." else null
                     }
                     SectionTab.SERIES -> {
                         val cats = targetApi.getSeriesCategories()
@@ -133,11 +137,11 @@ fun MainScreen(
                             selectedSeriesCategoryId = catId
                             seriesList = targetApi.getSeriesList(catId)
                         }
+                        statusMessage = if (cats.isEmpty()) "Dizi kategorisi bulunamadı." else null
                     }
                 }
-                statusMessage = null
             } catch (e: Exception) {
-                statusMessage = "Bağlantı hatası: ${e.message}"
+                statusMessage = "Bağlantı hatası: ${e.message ?: "Bilinmeyen hata"}"
             }
         }
     }
@@ -196,7 +200,12 @@ fun MainScreen(
                 }
                 Button(
                     onClick = {
-                        val creds = XtreamCredentials(serverInput, userInput, passInput)
+                        val normalizedUrl = if (serverInput.trim().startsWith("http")) {
+                            serverInput.trim()
+                        } else {
+                            "http://${serverInput.trim()}"
+                        }
+                        val creds = XtreamCredentials(normalizedUrl, userInput.trim(), passInput.trim())
                         prefs.saveCredentials(creds)
                         credentials = creds
                         showLogin = false
@@ -248,7 +257,6 @@ fun MainScreen(
             .fillMaxSize()
             .background(Color(0xFF0A0F1A))
     ) {
-        // Üst Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -320,14 +328,12 @@ fun MainScreen(
             )
         }
 
-        // 3 Sütunlu Gövde
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Sütun 1: Kategoriler
             LazyColumn(
                 modifier = Modifier
                     .weight(0.24f)
@@ -346,6 +352,7 @@ fun MainScreen(
                                     selectedLiveCategoryId = cat.categoryId
                                     scope.launch {
                                         runCatching { liveStreams = api.getLiveStreams(cat.categoryId) }
+                                            .onFailure { statusMessage = "Kanal hatası: ${it.message}" }
                                     }
                                 }
                             )
@@ -360,6 +367,7 @@ fun MainScreen(
                                     selectedVodCategoryId = cat.categoryId
                                     scope.launch {
                                         runCatching { vodStreams = api.getVodStreams(cat.categoryId) }
+                                            .onFailure { statusMessage = "Film hatası: ${it.message}" }
                                     }
                                 }
                             )
@@ -374,6 +382,7 @@ fun MainScreen(
                                     selectedSeriesCategoryId = cat.categoryId
                                     scope.launch {
                                         runCatching { seriesList = api.getSeriesList(cat.categoryId) }
+                                            .onFailure { statusMessage = "Dizi hatası: ${it.message}" }
                                     }
                                 }
                             )
@@ -382,7 +391,6 @@ fun MainScreen(
                 }
             }
 
-            // Sütun 2: İçerik Listesi
             LazyColumn(
                 modifier = Modifier
                     .weight(0.36f)
@@ -484,7 +492,6 @@ fun MainScreen(
                 }
             }
 
-            // Sütun 3: Canlı Önizleme
             Box(
                 modifier = Modifier
                     .weight(0.40f)
