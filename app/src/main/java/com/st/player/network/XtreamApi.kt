@@ -2,11 +2,13 @@ package com.st.player.network
 
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.st.player.model.EpgListing
 import com.st.player.model.LiveCategory
 import com.st.player.model.LiveStream
 import com.st.player.model.SeriesCategory
 import com.st.player.model.SeriesInfoResponse
 import com.st.player.model.SeriesItem
+import com.st.player.model.ShortEpgResponse
 import com.st.player.model.VodCategory
 import com.st.player.model.VodStream
 import com.st.player.model.XtreamCredentials
@@ -44,6 +46,14 @@ class XtreamApi(private val creds: XtreamCredentials) {
         val url = "$baseUrl/player_api.php?username=${creds.username}&password=${creds.password}&action=get_live_streams&category_id=$categoryId"
         val type = object : TypeToken<List<LiveStream>>() {}.type
         return gson.fromJson(fetchJson(url), type) ?: emptyList()
+    }
+
+    suspend fun getShortEpg(streamId: Int, limit: Int = 2): List<EpgListing> {
+        val url = "$baseUrl/player_api.php?username=${creds.username}&password=${creds.password}&action=get_short_epg&stream_id=$streamId&limit=$limit"
+        val parsed = runCatching {
+            gson.fromJson(fetchJson(url), ShortEpgResponse::class.java)
+        }.getOrNull()
+        return parsed?.listings.orEmpty()
     }
 
     suspend fun getVodCategories(): List<VodCategory> {
