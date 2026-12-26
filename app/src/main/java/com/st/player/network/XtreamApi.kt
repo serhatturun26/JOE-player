@@ -1,7 +1,6 @@
 package com.st.player.network
 
 import com.google.gson.Gson
-import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
 import com.st.player.model.EpgListing
 import com.st.player.model.LiveCategory
@@ -16,122 +15,119 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-data class XtreamUserInfo(
-    @SerializedName("status") val status: String? = null,
-    @SerializedName("exp_date") val expDate: String? = null,
-    @SerializedName("active_cons") val activeCons: String? = null,
-    @SerializedName("max_connections") val maxConnections: String? = null
-)
-
-data class XtreamAccountResponse(
-    @SerializedName("user_info") val userInfo: XtreamUserInfo? = null
-)
-
-class XtreamApi(private val creds: XtreamCredentials) {
+class XtreamApi(
+    private val credentials: XtreamCredentials
+) {
     private val gson = Gson()
 
-    private fun baseUrl(): String = creds.serverUrl.trim().trimEnd('/')
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
 
-    private fun apiUrl(action: String? = null, extra: String = ""): String {
-        val base = "${baseUrl()}/player_api.php?username=${creds.username}&password=${creds.password}"
-        return if (action == null) base else "$base&action=$action$extra"
+    private val baseUrl: String
+        get() = credentials.serverUrl.trim().trimEnd('/')
+
+    private fun apiUrl(action: String, extra: String = ""): String {
+        val base = "$baseUrl/player_api.php?username=${credentials.username}&password=${credentials.password}&action=$action"
+        return if (extra.isBlank()) base else "$base&$extra"
     }
 
     private suspend fun getJson(url: String): String = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url(url).build()
-        sharedClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) error("HTTP ${resp.code}")
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "VLC/3.0.20 LibVLC/3.0.20")
+            .header("Accept", "application/json, */*")
+            .build()
+
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
             resp.body?.string().orEmpty()
         }
     }
 
     suspend fun getAccountSummary(): String {
-        val raw = getJson(apiUrl())
-        val parsed = runCatching { gson.fromJson(raw, XtreamAccountResponse::class.java) }.getOrNull()
-        val info = parsed?.userInfo ?: return "Durum: Bilinmiyor"
-        val expText = info.expDate?.toLongOrNull()?.let { sec ->
-            val fmt = SimpleDateFormat("dd.MM.yyyy", Locale("tr"))
-            fmt.format(Date(sec * 1000L))
-        } ?: "Sınırsız"
-        val cons = "${info.activeCons ?: "0"}/${info.maxConnections ?: "?"}"
-        return "Durum: ${info.status ?: "OK"} • Bitiş: $expText • Bağlantı: $cons"
+        val raw = getJson("$baseUrl/player_api.php?username=${credentials.username}&password=${credentials.password}")
+        val mapType = object : TypeToken>() {}.type
+        val root = runCatching { gson.fromJson>(raw, mapType) }.getOrNull().orEmpty()
+        val userInfo = root["user_info"] as? Map<*, *> ?: return "Hesap bilgisi alındı"
+        val status = userInfo["status"]?.toString().orEmpty()
+        val activeCons = userInfo["active_cons"]?.toString() ?: "0"
+        val maxCons = userInfo["max_connections"]?.toString() ?: "1"
+        val expTs = userInfo["exp_date"]?.toString()?.toLongOrNull()
+        val expText = expTs?.let {
+            val sdf = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.getDefault())
+            sdf.format(java.util.Date(it * 1000L))
+        } ?: "-"
+        return "Durum: $status • Bitiş: $expText • Bağlantı: $activeCons/$maxCons"
     }
 
     suspend fun getLiveCategories(): List<LiveCategory> {
-        val json = getJson(apiUrl("get_live_categories"))
+        val raw = getJson(apiUrl("get_live_categories"))
         val type = object : TypeToken<List<LiveCategory>>() {}.type
-        return runCatching { gson.fromJson<List<LiveCategory>>(json, type) }.getOrNull().orEmpty()
+        return runCatching { gson.fromJson<List<LiveCategory>>(raw, type) }.getOrDefault(emptyList())
     }
 
     suspend fun getLiveStreams(categoryId: String): List<LiveStream> {
-        val json = getJson(apiUrl("get_live_streams", "&category_id=$categoryId"))
+        val raw = getJson(apiUrl("get_live_streams", "category_id=$categoryId"))
         val type = object : TypeToken<List<LiveStream>>() {}.type
-        return runCatching { gson.fromJson<List<LiveStream>>(json, type) }.getOrNull().orEmpty()
-    }
-
-    suspend fun getShortEpg(streamId: Int, limit: Int = 2): List<EpgListing> {
-        val json = getJson(apiUrl("get_short_epg", "&stream_id=$streamId&limit=$limit"))
-        val parsed = runCatching { gson.fromJson(json, EpgResponse::class.java) }.getOrNull()
-        return parsed?.listings.orEmpty()
+        return runCatching { gson.fromJson<List<LiveStream>>(raw, type) }.getOrDefault(emptyList())
     }
 
     suspend fun getVodCategories(): List<VodCategory> {
-        val json = getJson(apiUrl("get_vod_categories"))
+        val raw = getJson(apiUrl("get_vod_categories"))
         val type = object : TypeToken<List<VodCategory>>() {}.type
-        return runCatching { gson.fromJson<List<VodCategory>>(json, type) }.getOrNull().orEmpty()
+        return runCatching { gson.fromJson<List<VodCategory>>(raw, type) }.getOrDefault(emptyList())
     }
 
     suspend fun getVodStreams(categoryId: String): List<VodStream> {
-        val json = getJson(apiUrl("get_vod_streams", "&category_id=$categoryId"))
+        val raw = getJson(apiUrl("get_vod_streams", "category_id=$categoryId"))
         val type = object : TypeToken<List<VodStream>>() {}.type
-        return runCatching { gson.fromJson<List<VodStream>>(json, type) }.getOrNull().orEmpty()
+        return runCatching { gson.fromJson<List<VodStream>>(raw, type) }.getOrDefault(emptyList())
     }
 
     suspend fun getSeriesCategories(): List<SeriesCategory> {
-        val json = getJson(apiUrl("get_series_categories"))
+        val raw = getJson(apiUrl("get_series_categories"))
         val type = object : TypeToken<List<SeriesCategory>>() {}.type
-        return runCatching { gson.fromJson<List<SeriesCategory>>(json, type) }.getOrNull().orEmpty()
+        return runCatching { gson.fromJson<List<SeriesCategory>>(raw, type) }.getOrDefault(emptyList())
     }
 
     suspend fun getSeriesList(categoryId: String): List<SeriesItem> {
-        val json = getJson(apiUrl("get_series", "&category_id=$categoryId"))
+        val raw = getJson(apiUrl("get_series", "category_id=$categoryId"))
         val type = object : TypeToken<List<SeriesItem>>() {}.type
-        return runCatching { gson.fromJson<List<SeriesItem>>(json, type) }.getOrNull().orEmpty()
+        return runCatching { gson.fromJson<List<SeriesItem>>(raw, type) }.getOrDefault(emptyList())
     }
 
     suspend fun getSeriesInfo(seriesId: Int): SeriesInfoResponse {
-        val json = getJson(apiUrl("get_series_info", "&series_id=$seriesId"))
-        return runCatching { gson.fromJson(json, SeriesInfoResponse::class.java) }
-            .getOrNull()
-            ?: SeriesInfoResponse()
+        val raw = getJson(apiUrl("get_series_info", "series_id=$seriesId"))
+        return gson.fromJson(raw, SeriesInfoResponse::class.java)
     }
 
-    fun buildLiveStreamUrl(streamId: Int): String =
-        "${baseUrl()}/live/${creds.username}/${creds.password}/$streamId.ts"
-
-    fun buildVodStreamUrl(streamId: Int, ext: String?): String {
-        val cleanExt = ext?.trim()?.removePrefix(".")?.ifBlank { "mp4" } ?: "mp4"
-        return "${baseUrl()}/movie/${creds.username}/${creds.password}/$streamId.$cleanExt"
+    suspend fun getShortEpg(streamId: Int, limit: Int = 2): List<EpgListing> {
+        val raw = runCatching {
+            getJson(apiUrl("get_short_epg", "stream_id=$streamId&limit=$limit"))
+        }.getOrDefault("")
+        if (raw.isBlank()) return emptyList()
+        val wrapperType = object : TypeToken>>() {}.type
+        val map = runCatching { gson.fromJson>>(raw, wrapperType) }.getOrNull()
+        return map?.get("epg_listings").orEmpty()
     }
 
-    fun buildSeriesStreamUrl(streamId: Int, ext: String?): String {
-        val cleanExt = ext?.trim()?.removePrefix(".")?.ifBlank { "mp4" } ?: "mp4"
-        return "${baseUrl()}/series/${creds.username}/${creds.password}/$streamId.$cleanExt"
+    fun buildLiveStreamUrl(streamId: Int, extension: String = "ts"): String =
+        "$baseUrl/live/${credentials.username}/${credentials.password}/$streamId.$extension"
+
+    fun buildVodStreamUrl(streamId: Int, extension: String?): String {
+        val ext = extension?.trim()?.ifBlank { "mp4" } ?: "mp4"
+        return "$baseUrl/movie/${credentials.username}/${credentials.password}/$streamId.$ext"
     }
 
-    private data class EpgResponse(
-        @SerializedName("epg_listings") val listings: List<EpgListing>? = null
-    )
-
-    companion object {
-        private val sharedClient: OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .build()
+    fun buildSeriesStreamUrl(streamId: Int, extension: String?): String {
+        val ext = extension?.trim()?.ifBlank { "mp4" } ?: "mp4"
+        return "$baseUrl/series/${credentials.username}/${credentials.password}/$streamId.$ext"
     }
 }
