@@ -33,17 +33,6 @@ jobs:
           fi
           chmod +x ./gradlew
 
-      - name: Inspect MainScreen line 1056
-        run: |
-          python3 - <<'EOF'
-          p = "app/src/main/java/com/st/player/ui/MainScreen.kt"
-          with open(p, encoding="utf-8", errors="replace") as f:
-              lines = f.read().splitlines()
-          print("TOTAL:", len(lines))
-          for n in range(max(1, 1052), min(len(lines), 1062) + 1):
-              print(f"{n}: {lines[n-1]}")
-          EOF
-
       - name: Build Debug APK
         run: ./gradlew clean assembleDebug --console=plain
 
