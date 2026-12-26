@@ -27,8 +27,12 @@ jobs:
           grep -q '^org\.gradle\.jvmargs=' gradle.properties || echo 'org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8' >> gradle.properties
           cat gradle.properties
 
-      - name: Make gradlew executable
-        run: chmod +x ./gradlew
+      - name: Ensure Gradle wrapper
+        run: |
+          if [ ! -f ./gradlew ]; then
+            gradle wrapper --gradle-version 8.9 --distribution-type all
+          fi
+          chmod +x ./gradlew
 
       - name: Build Debug APK
         run: ./gradlew clean assembleDebug
