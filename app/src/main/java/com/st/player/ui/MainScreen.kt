@@ -39,6 +39,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -95,6 +97,8 @@ fun MainScreen(
 ) {
     val scope = rememberCoroutineScope()
     val epgCache = remember { EpgCacheHelper() }
+    val channelListFocus = remember { FocusRequester() }
+    val fullScreenBackFocus = remember { FocusRequester() }
 
     var credentials by remember { mutableStateOf<XtreamCredentials?>(initialCredentials) }
     var savedAccounts by remember { mutableStateOf(prefs.getSavedAccounts()) }
@@ -154,6 +158,12 @@ fun MainScreen(
     var isFullScreen by remember { mutableStateOf(false) }
 
     val api = remember(credentials) { credentials?.let { XtreamApi(it) } }
+
+    LaunchedEffect(isFullScreen) {
+        if (!isFullScreen && !showLogin) {
+            runCatching { channelListFocus.requestFocus() }
+        }
+    }
 
     LaunchedEffect(api, showLogin) {
         if (api != null && showLogin) {
@@ -627,6 +637,9 @@ fun MainScreen(
     }
 
     if (isFullScreen && activePlayUrl.isNotEmpty()) {
+        BackHandler {
+            isFullScreen = false
+        }
         VideoPlayer(
             streamUrl = activePlayUrl,
             title = activePlayTitle,
@@ -640,7 +653,8 @@ fun MainScreen(
             onZapPrev = { zapLive(-1) },
             onZapNext = { zapLive(1) },
             onSelectChannelNumber = { num: Int -> selectChannelByNumber(num) },
-            onExitFullScreen = { isFullScreen = false }
+            onExitFullScreen = { isFullScreen = false },
+            modifier = Modifier.focusRequester(fullScreenBackFocus)
         )
         return
     }
@@ -831,6 +845,7 @@ fun MainScreen(
                     modifier = Modifier
                         .weight(0.36f)
                         .fillMaxHeight()
+                        .focusRequester(channelListFocus)
                         .background(Color(0xFF121B2B), RoundedCornerShape(8.dp))
                         .padding(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
