@@ -2,22 +2,17 @@ package com.st.player.ui
 
 import android.net.Uri
 import android.view.KeyEvent
-import android.view.ViewGroup
-import android.widget.FrameLayout
-import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,13 +22,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,44 +36,22 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.common.Tracks
-import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 
-private data class TrackOption(
-    val label: String,
-    val language: String?,
-    val override: TrackSelectionOverride?
-)
-
-private fun mapPlaybackError(error: PlaybackException): String = when (error.errorCode) {
-    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Ağ bağlantısı zaman aşımına uğradı"
-    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
-    PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE -> "Sunucu yayını reddetti veya yanıt geçersiz"
-    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
-    PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED -> "Yayın formatı okunamadı"
-    PlaybackException.ERROR_CODE_DECODING_FAILED,
-    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED -> "Video/Ses çözücü başlatılamadı"
-    else -> error.errorCodeName
-}
-
-@OptIn(UnstableApi::class)
 @Composable
 fun VideoPlayer(
     streamUrl: String,
-    title: String = "",
-    epgSubtitle: String = "",
-    channelNumber: Int? = null,
-    isLiveStream: Boolean = true,
+    title: String,
+    epgSubtitle: String,
+    channelNumber: Int?,
+    isLiveStream: Boolean,
     initialPositionMs: Long = 0L,
     onSavePosition: (Long) -> Unit = {},
     enableRemoteZapping: Boolean = false,
-    showOsdInitially: Boolean = true,
+    showOsdInitially: Boolean = false,
     onZapPrev: () -> Unit = {},
     onZapNext: () -> Unit = {},
     onSelectChannelNumber: (Int) -> Unit = {},
@@ -88,327 +59,187 @@ fun VideoPlayer(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val currentOnSavePosition by rememberUpdatedState(onSavePosition)
-    val currentIsLiveStream by rememberUpdatedState(isLiveStream)
 
-    var showOsd by remember(streamUrl, title, showOsdInitially) {
-        mutableStateOf(showOsdInitially && title.isNotEmpty())
-    }
+    var showOsd by remember(streamUrl, showOsdInitially) { mutableStateOf(showOsdInitially) }
     var playbackError by remember(streamUrl) { mutableStateOf<String?>(null) }
-    var autoRetryCount by remember(streamUrl) { mutableIntStateOf(0) }
-    var retryNonce by remember(streamUrl) { mutableIntStateOf(0) }
-    var isRetrying by remember(streamUrl) { mutableStateOf(false) }
-    var resizeModeIndex by rememberSaveable { mutableIntStateOf(0) }
-
     var digitBuffer by remember { mutableStateOf("") }
-    var audioOptions by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
-    var audioIndex by remember { mutableIntStateOf(0) }
-    var preferredAudioLang by rememberSaveable { mutableStateOf<String?>(null) }
-    var subtitlesEnabled by rememberSaveable { mutableStateOf(true) }
+    var retryNonce by remember { mutableIntStateOf(0) }
 
-    val sleepMinutesOptions = remember { listOf(0, 15, 30, 60, 90) }
-    var sleepOptionIndex by remember { mutableIntStateOf(0) }
-    var remainingSleepSeconds by remember { mutableIntStateOf(0) }
+    val exoPlayer = remember(context) {
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                3_000,
+                25_000,
+                1_500,
+                2_500
+            )
+            .build()
 
-    val resizeModes = remember {
-        listOf(
-            AspectRatioFrameLayout.RESIZE_MODE_FIT to "FIT",
-            AspectRatioFrameLayout.RESIZE_MODE_FILL to "FILL",
-            AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "ZOOM"
-        )
-    }
-
-    val exoPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
-            playWhenReady = true
-        }
-    }
-
-    fun applyAudioSelection(option: TrackOption, index: Int) {
-        audioIndex = index
-        preferredAudioLang = option.language
-        val builder = exoPlayer.trackSelectionParameters.buildUpon()
-            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-        if (option.override != null) {
-            builder.addOverride(option.override)
-        }
-        exoPlayer.trackSelectionParameters = builder.build()
-    }
-
-    fun rebuildAudioOptions(tracks: Tracks) {
-        val list = mutableListOf(TrackOption("Otomatik", null, null))
-        var idx = 1
-        var matchedIndex = 0
-        tracks.groups.forEach { group ->
-            if (group.type == C.TRACK_TYPE_AUDIO && group.isSupported) {
-                for (i in 0 until group.length) {
-                    val fmt = group.getTrackFormat(i)
-                    val lang = fmt.language?.takeIf { it.isNotBlank() }
-                    val label = fmt.label?.takeIf { it.isNotBlank() }?.let {
-                        "${lang ?: "Ses $idx"} ($it)"
-                    } ?: (lang ?: "Ses $idx")
-                    val option = TrackOption(label, lang, TrackSelectionOverride(group.mediaTrackGroup, i))
-                    list.add(option)
-                    if (matchedIndex == 0 && preferredAudioLang != null && lang.equals(preferredAudioLang, ignoreCase = true)) {
-                        matchedIndex = idx
-                    }
-                    idx++
-                }
+        ExoPlayer.Builder(context)
+            .setLoadControl(loadControl)
+            .build().apply {
+                playWhenReady = true
+                videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
             }
-        }
-        audioOptions = list
-        if (matchedIndex > 0) {
-            applyAudioSelection(list[matchedIndex], matchedIndex)
-        } else {
-            audioIndex = 0
-        }
-    }
-
-    DisposableEffect(exoPlayer, streamUrl) {
-        val listener = object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) {
-                playbackError = mapPlaybackError(error)
-                if (currentIsLiveStream && autoRetryCount < 3) {
-                    isRetrying = true
-                } else {
-                    isRetrying = false
-                }
-            }
-
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                when (playbackState) {
-                    Player.STATE_READY -> {
-                        playbackError = null
-                        isRetrying = false
-                        autoRetryCount = 0
-                    }
-                    Player.STATE_ENDED -> {
-                        if (!currentIsLiveStream) {
-                            currentOnSavePosition(0L)
-                        }
-                    }
-                }
-            }
-
-            override fun onTracksChanged(tracks: Tracks) {
-                rebuildAudioOptions(tracks)
-            }
-        }
-        exoPlayer.addListener(listener)
-        onDispose {
-            if (!currentIsLiveStream && exoPlayer.currentPosition > 0L) {
-                currentOnSavePosition(exoPlayer.currentPosition)
-            }
-            exoPlayer.removeListener(listener)
-        }
     }
 
     DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                playbackError = error.localizedMessage ?: "Yayın oynatılamadı"
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    playbackError = null
+                }
+            }
+        }
+        exoPlayer.addListener(listener)
+
         onDispose {
-            exoPlayer.stop()
+            if (!isLiveStream && exoPlayer.currentPosition > 0L) {
+                onSavePosition(exoPlayer.currentPosition)
+            }
+            exoPlayer.removeListener(listener)
             exoPlayer.release()
         }
     }
 
-    LaunchedEffect(isRetrying, streamUrl) {
-        if (isRetrying && currentIsLiveStream && autoRetryCount < 3) {
-            val backoffMs = listOf(1_500L, 3_000L, 6_000L).getOrElse(autoRetryCount) { 6_000L }
-            delay(backoffMs)
-            autoRetryCount++
-            retryNonce++
-        }
-    }
-
     LaunchedEffect(streamUrl, retryNonce) {
-        if (streamUrl.isNotEmpty()) {
-            playbackError = null
-            isRetrying = false
-            audioIndex = 0
-            exoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(streamUrl)))
-            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
-                .build()
-            if (!isLiveStream && initialPositionMs > 10_000L && retryNonce == 0) {
-                exoPlayer.seekTo(initialPositionMs)
-            }
-            exoPlayer.prepare()
-            exoPlayer.playWhenReady = true
-            if (showOsdInitially && title.isNotEmpty()) {
-                showOsd = true
-            }
+        if (streamUrl.isBlank()) return@LaunchedEffect
+        playbackError = null
+        val mediaItem = MediaItem.fromUri(Uri.parse(streamUrl.trim()))
+        exoPlayer.setMediaItem(mediaItem)
+        exoPlayer.prepare()
+        if (!isLiveStream && initialPositionMs > 0L) {
+            exoPlayer.seekTo(initialPositionMs)
         }
+        exoPlayer.playWhenReady = true
     }
 
-    LaunchedEffect(streamUrl, isLiveStream) {
-        if (!isLiveStream && streamUrl.isNotEmpty()) {
-            while (true) {
-                delay(15_000L)
-                if (exoPlayer.currentPosition > 0L) {
-                    currentOnSavePosition(exoPlayer.currentPosition)
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(remainingSleepSeconds) {
-        if (remainingSleepSeconds > 0) {
-            delay(1_000L)
-            remainingSleepSeconds -= 1
-            if (remainingSleepSeconds == 0) {
-                exoPlayer.pause()
-                sleepOptionIndex = 0
-            }
-        }
-    }
-
-    LaunchedEffect(showOsd, streamUrl) {
-        if (showOsd) {
-            delay(5000)
+    LaunchedEffect(showOsd, enableRemoteZapping) {
+        if (showOsd && enableRemoteZapping) {
+            delay(4_000L)
             showOsd = false
         }
     }
 
     LaunchedEffect(digitBuffer) {
         if (digitBuffer.isNotEmpty()) {
-            delay(1600)
+            delay(1_500L)
             val num = digitBuffer.toIntOrNull()
             digitBuffer = ""
-            if (num != null && enableRemoteZapping) {
+            if (num != null && num > 0) {
                 onSelectChannelNumber(num)
+                showOsd = true
             }
         }
     }
 
-    fun cycleAudioTrack() {
-        if (audioOptions.size <= 1) return
-        val next = (audioIndex + 1) % audioOptions.size
-        applyAudioSelection(audioOptions[next], next)
-    }
-
-    fun toggleSubtitles() {
-        subtitlesEnabled = !subtitlesEnabled
-        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
-            .build()
-    }
-
-    fun cycleSleepTimer() {
-        sleepOptionIndex = (sleepOptionIndex + 1) % sleepMinutesOptions.size
-        val mins = sleepMinutesOptions[sleepOptionIndex]
-        remainingSleepSeconds = mins * 60
+    LaunchedEffect(isLiveStream, exoPlayer) {
+        if (!isLiveStream) {
+            while (true) {
+                delay(10_000L)
+                val pos = exoPlayer.currentPosition
+                if (pos > 0L) {
+                    onSavePosition(pos)
+                }
+            }
+        }
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
-            .onPreviewKeyEvent { event ->
-                if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
-                val code = event.nativeKeyEvent.keyCode
-                if (code in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 && enableRemoteZapping) {
-                    val digit = code - KeyEvent.KEYCODE_0
-                    digitBuffer = (digitBuffer + digit.toString()).takeLast(4)
-                    return@onPreviewKeyEvent true
-                }
-                when (code) {
-                    KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_DPAD_UP -> {
+            .focusable()
+            .onKeyEvent { event ->
+                val native = event.nativeKeyEvent
+                if (native.action != KeyEvent.ACTION_DOWN) return@onKeyEvent false
+
+                when (native.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP,
+                    KeyEvent.KEYCODE_CHANNEL_UP -> {
                         if (enableRemoteZapping) {
                             onZapNext()
+                            showOsd = true
                             true
                         } else false
                     }
-                    KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    KeyEvent.KEYCODE_DPAD_DOWN,
+                    KeyEvent.KEYCODE_CHANNEL_DOWN -> {
                         if (enableRemoteZapping) {
                             onZapPrev()
+                            showOsd = true
                             true
                         } else false
                     }
-                    KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    KeyEvent.KEYCODE_ENTER -> {
+                        if (enableRemoteZapping) {
+                            showOsd = !showOsd
+                            true
+                        } else false
+                    }
+                    KeyEvent.KEYCODE_BACK,
+                    KeyEvent.KEYCODE_ESCAPE -> {
                         if (enableRemoteZapping) {
                             onExitFullScreen()
                             true
                         } else false
                     }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                        if (title.isNotEmpty()) showOsd = !showOsd
-                        true
+                    in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> {
+                        if (enableRemoteZapping) {
+                            val digit = (native.keyCode - KeyEvent.KEYCODE_0).toString()
+                            digitBuffer = (digitBuffer + digit).takeLast(4)
+                            showOsd = true
+                            true
+                        } else false
                     }
                     else -> false
                 }
             }
             .clickable {
-                if (title.isNotEmpty()) showOsd = !showOsd
+                if (enableRemoteZapping) {
+                    showOsd = !showOsd
+                }
             }
     ) {
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     player = exoPlayer
-                    useController = false
-                    resizeMode = resizeModes[resizeModeIndex].first
+                    useController = !isLiveStream || !enableRemoteZapping
                     keepScreenOn = true
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
                 }
             },
             update = { view ->
-                view.resizeMode = resizeModes[resizeModeIndex].first
+                view.player = exoPlayer
+                view.useController = !isLiveStream || !enableRemoteZapping
             },
             modifier = Modifier.fillMaxSize()
         )
 
         if (digitBuffer.isNotEmpty()) {
-            Text(
-                text = "Kanal: $digitBuffer",
-                color = Color(0xFF00E5FF),
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
+            Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(24.dp)
+                    .padding(20.dp)
                     .background(Color(0xCC0A0F1A), RoundedCornerShape(8.dp))
+                    .border(1.dp, Color(0xFF00E5FF), RoundedCornerShape(8.dp))
                     .padding(horizontal = 18.dp, vertical = 10.dp)
-            )
-        }
-
-        if (playbackError != null) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .background(Color(0xDD101828), RoundedCornerShape(8.dp))
-                    .padding(18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = if (isRetrying) {
-                        "$playbackError • Yeniden deneniyor (${autoRetryCount + 1}/3)"
-                    } else {
-                        "Yayın hatası: $playbackError"
-                    },
-                    color = if (isRetrying) Color(0xFFFFD54F) else Color(0xFFFF6B6B),
-                    fontSize = 14.sp,
+                    text = digitBuffer,
+                    color = Color(0xFF00E5FF),
+                    fontSize = 26.sp,
                     fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "YENİDEN DENE",
-                    color = Color.Black,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .background(Color(0xFF00E5FF), RoundedCornerShape(6.dp))
-                        .clickable {
-                            autoRetryCount = 0
-                            isRetrying = false
-                            retryNonce++
-                        }
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
         }
 
-        if (showOsd && title.isNotEmpty()) {
+        if (showOsd && enableRemoteZapping) {
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -418,7 +249,10 @@ fun VideoPlayer(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(
                         text = channelNumber?.let { "#$it  $title" } ?: title,
                         color = Color.White,
@@ -426,80 +260,75 @@ fun VideoPlayer(
                         fontWeight = FontWeight.Bold
                     )
                     if (epgSubtitle.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = epgSubtitle,
                             color = Color(0xFFFFD54F),
                             fontSize = 13.sp
                         )
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
-                    val sleepText = if (remainingSleepSeconds > 0) {
-                        " • Uyku: ${remainingSleepSeconds / 60}dk"
-                    } else ""
-                    Text(
-                        text = if (enableRemoteZapping) {
-                            "0-9: Kanal • Yukarı/Aşağı: Zap • Geri: Liste$sleepText"
-                        } else {
-                            "Tam ekran için OK/Tıkla$sleepText"
-                        },
-                        color = Color(0xFF00E5FF),
-                        fontSize = 12.sp
-                    )
                 }
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val audioLabel = audioOptions.getOrNull(audioIndex)?.label ?: "Ses"
-                    Text(
-                        text = "SES: $audioLabel",
-                        color = Color.White,
-                        fontSize = 12.sp,
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
                         modifier = Modifier
                             .background(Color(0xFF162236), RoundedCornerShape(6.dp))
-                            .clickable { cycleAudioTrack() }
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                    )
-                    Text(
-                        text = if (subtitlesEnabled) "ALTYAZI: AÇIK" else "ALTYAZI: KAPALI",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        modifier = Modifier
-                            .background(Color(0xFF162236), RoundedCornerShape(6.dp))
-                            .clickable { toggleSubtitles() }
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                    )
-                    val timerLabel = if (remainingSleepSeconds > 0) {
-                        "UYKU: ${remainingSleepSeconds / 60}dk"
-                    } else "UYKU: KAPALI"
-                    Text(
-                        text = timerLabel,
-                        color = Color(0xFFFFD54F),
-                        fontSize = 12.sp,
-                        modifier = Modifier
-                            .background(Color(0xFF162236), RoundedCornerShape(6.dp))
-                            .clickable { cycleSleepTimer() }
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                    )
-                    Text(
-                        text = resizeModes[resizeModeIndex].second,
-                        color = Color(0xFF00E5FF),
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .background(Color(0xFF162236), RoundedCornerShape(6.dp))
-                            .clickable { resizeModeIndex = (resizeModeIndex + 1) % resizeModes.size }
+                            .border(1.dp, Color(0xFF263248), RoundedCornerShape(6.dp))
+                            .clickable { retryNonce++ }
                             .padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
+                    ) {
+                        Text("Yeniden Bağlan", color = Color(0xFF00E5FF), fontSize = 13.sp)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .background(Color(0xFF1E3A5F), RoundedCornerShape(6.dp))
+                            .clickable { onExitFullScreen() }
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text("Liste", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        val err = playbackError
+        if (err != null) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .background(Color(0xE6121B2B), RoundedCornerShape(10.dp))
+                    .border(1.dp, Color(0xFFFF6B6B), RoundedCornerShape(10.dp))
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Yayın Hatası",
+                    color = Color(0xFFFF6B6B),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = err,
+                    color = Color.White,
+                    fontSize = 13.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .background(Color(0xFF1E3A5F), RoundedCornerShape(6.dp))
+                            .clickable { retryNonce++ }
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text("Tekrar Dene", color = Color.White, fontSize = 13.sp)
+                    }
                     if (enableRemoteZapping) {
-                        Text(
-                            text = "ÇIKIŞ",
-                            color = Color.White,
+                        Box(
                             modifier = Modifier
-                                .background(Color(0xFF1E3A5F), RoundedCornerShape(6.dp))
+                                .background(Color(0xFF162236), RoundedCornerShape(6.dp))
                                 .clickable { onExitFullScreen() }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
-                        )
+                        ) {
+                            Text("Kapat", color = Color(0xFF00E5FF), fontSize = 13.sp)
+                        }
                     }
                 }
             }
