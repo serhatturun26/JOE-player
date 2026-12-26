@@ -91,6 +91,7 @@ fun MainScreen(
     initialCredentials: XtreamCredentials?
 ) {
     val scope = rememberCoroutineScope()
+    val epgCache = remember { EpgCacheHelper() }
 
     var credentials by remember { mutableStateOf<XtreamCredentials?>(initialCredentials) }
     var savedAccounts by remember { mutableStateOf(prefs.getSavedAccounts()) }
@@ -260,13 +261,23 @@ fun MainScreen(
 
     LaunchedEffect(api, selectedLiveStream?.streamId) {
         val streamId: Int? = selectedLiveStream?.streamId
-        if (streamId != null) {
-            prefs.saveLastLiveStreamId(streamId)
+        if (streamId == null) {
+            currentEpg = emptyList()
+            return@LaunchedEffect
         }
-        currentEpg = if (api != null && streamId != null) {
-            api.getShortEpg(streamId, limit = 2)
-        } else {
-            emptyList()
+        prefs.saveLastLiveStreamId(streamId)
+        val cached = epgCache.get(streamId)
+        if (cached.isNotEmpty()) {
+            currentEpg = cached
+        }
+        if (api != null) {
+            val fetched = runCatching { api.getShortEpg(streamId, limit = 2) }.getOrDefault(emptyList())
+            if (fetched.isNotEmpty()) {
+                epgCache.put(streamId, fetched)
+                currentEpg = fetched
+            } else if (cached.isEmpty()) {
+                currentEpg = emptyList()
+            }
         }
     }
 
@@ -448,16 +459,12 @@ fun MainScreen(
         SectionTab.M3U -> selectedM3uEntry?.number
         else -> null
     }
-    val nowTitle = if (activeTab == SectionTab.M3U) "" else decodeEpgTitle(currentEpg.firstOrNull()?.title)
-    val nextTitle = if (activeTab == SectionTab.M3U) "" else decodeEpgTitle(currentEpg.getOrNull(1)?.title)
-    val epgSubtitle = when (activeTab) {
-        SectionTab.M3U -> selectedM3uEntry?.group?.let { "Grup: $it" }.orEmpty()
-        else -> when {
-            nowTitle.isNotEmpty() && nextTitle.isNotEmpty() -> "Şimdi: $nowTitle  |  Sonraki: $nextTitle"
-            nowTitle.isNotEmpty() -> "Şimdi: $nowTitle"
-            else -> ""
-        }
-    }
+    val epgSubtitle = PlaylistSyncHelper.formatEpgSubtitle(
+        isM3u = activeTab == SectionTab.M3U,
+        group = selectedM3uEntry?.group,
+        epg = currentEpg,
+        decoder = ::decodeEpgTitle
+    )
 
     val mediaResumeKey = when (activeTab) {
         SectionTab.VOD -> "vod_$selectedVodTitle"
@@ -467,56 +474,81 @@ fun MainScreen(
     val resumePositionMs = if (!isLiveTab) prefs.getPlaybackPosition(mediaResumeKey) else 0L
 
     val m3uGroups = remember(m3uEntries, m3uFavorites) {
-        val base = listOf("Tümü") + m3uEntries.map { it.group.ifBlank { "Genel" } }.distinct().sorted()
-        if (m3uFavorites.isNotEmpty()) base + "Favoriler" else base
+        PlaylistSyncHelper.buildM3uGroups(m3uEntries, m3uFavorites)
     }
     val visibleM3uEntries = remember(m3uEntries, selectedM3uGroup, searchQuery, m3uFavorites) {
-        val q = searchQuery.trim().lowercase()
-        m3uEntries
-            .filter {
-                when (selectedM3uGroup) {
-                    "Tümü" -> true
-                    "Favoriler" -> m3uFavorites.contains(it.url)
-                    else -> it.group == selectedM3uGroup
-                }
+        PlaylistSyncHelper.filterM3uEntries(
+            entries = m3uEntries,
+            selectedGroup = selectedM3uGroup,
+            query = searchQuery,
+            favorites = m3uFavorites
+        )
+    }
+
+    LaunchedEffect(visibleM3uEntries, activeTab) {
+        if (activeTab == SectionTab.M3U) {
+            selectedM3uEntry = PlaylistSyncHelper.reconcileSelectedM3u(visibleM3uEntries, selectedM3uEntry)
+        }
+    }
+
+    val isCurrentFavorite = when (activeTab) {
+        SectionTab.LIVE, SectionTab.FAVORITES -> selectedLiveStream?.let { favorites.contains(it.streamId) } ?: false
+        SectionTab.M3U -> selectedM3uEntry?.let { m3uFavorites.contains(it.url) } ?: false
+        else -> false
+    }
+
+    fun toggleCurrentFavorite() {
+        when (activeTab) {
+            SectionTab.LIVE, SectionTab.FAVORITES -> {
+                val streamId = selectedLiveStream?.streamId ?: return
+                favorites = prefs.toggleFavorite(streamId)
+                statusMessage = if (favorites.contains(streamId)) "Favorilere eklendi." else "Favorilerden çıkarıldı."
             }
-            .filter { q.isEmpty() || it.name.lowercase().contains(q) || it.group.lowercase().contains(q) }
+            SectionTab.M3U -> {
+                val url = selectedM3uEntry?.url ?: return
+                m3uFavorites = prefs.toggleM3uFavorite(url)
+                val added = m3uFavorites.contains(url)
+                if (selectedM3uGroup == "Favoriler") {
+                    val updated = PlaylistSyncHelper.filterM3uEntries(
+                        entries = m3uEntries,
+                        selectedGroup = selectedM3uGroup,
+                        query = searchQuery,
+                        favorites = m3uFavorites
+                    )
+                    selectedM3uEntry = PlaylistSyncHelper.reconcileSelectedM3u(updated, selectedM3uEntry)
+                }
+                statusMessage = if (added) "Favorilere eklendi." else "Favorilerden çıkarıldı."
+            }
+            else -> Unit
+        }
     }
 
     fun zapLive(delta: Int) {
         if (activeTab == SectionTab.M3U) {
             val list = visibleM3uEntries.ifEmpty { m3uEntries }
-            val current = selectedM3uEntry
-            if (list.isEmpty() || current == null) return
-            val idx = list.indexOfFirst { it.url == current.url }
-            if (idx == -1) return
-            selectedM3uEntry = list[(idx + delta + list.size) % list.size]
+            selectedM3uEntry = ChannelSelectionHelper.nextM3uEntry(list, selectedM3uEntry, delta)
             return
         }
-        val currentLive = selectedLiveStream ?: return
-        if (liveStreams.isEmpty()) return
-        val idx = liveStreams.indexOfFirst { it.streamId == currentLive.streamId }
-        if (idx == -1) return
-        selectedLiveStream = liveStreams[(idx + delta + liveStreams.size) % liveStreams.size]
+        selectedLiveStream = ChannelSelectionHelper.nextLiveStream(liveStreams, selectedLiveStream, delta)
     }
 
     fun selectChannelByNumber(num: Int) {
         if (activeTab == SectionTab.M3U) {
-            val match = m3uEntries.firstOrNull { it.number == num }
-            if (match != null) {
-                selectedM3uEntry = match
+            val result = ChannelSelectionHelper.selectM3uByNumber(m3uEntries, num)
+            if (result.m3uEntry != null) {
+                selectedM3uEntry = result.m3uEntry
                 statusMessage = null
             } else {
-                statusMessage = "Kanal #$num bu M3U listesinde bulunamadı."
+                statusMessage = result.errorMessage
             }
             return
         }
-        val match = liveStreams.firstOrNull { it.num == num }
-        if (match != null) {
-            selectedLiveStream = match
+        val result = ChannelSelectionHelper.selectLiveByNumber(liveStreams, num)
+        if (result.liveStream != null) {
+            selectedLiveStream = result.liveStream
             statusMessage = null
         } else {
-            statusMessage = "Kanal #$num bu listede bulunamadı."
+            statusMessage = result.errorMessage
         }
     }
 
@@ -596,6 +628,21 @@ fun MainScreen(
                             .padding(horizontal = 4.dp)
                     )
                 }
+                if (isLiveTab && (selectedLiveStream != null || selectedM3uEntry != null)) {
+                    Box(
+                        modifier = Modifier
+                            .background(Color(0xFF162236), RoundedCornerShape(6.dp))
+                            .clickable { toggleCurrentFavorite() }
+                            .focusable()
+                            .padding(horizontal = 10.dp, vertical = 9.dp)
+                    ) {
+                        Text(
+                            text = if (isCurrentFavorite) "★ Favori" else "☆ Favori",
+                            color = Color(0xFFFFD54F),
+                            fontSize = 12.sp
+                        )
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .background(Color(0xFF162236), RoundedCornerShape(6.dp))
@@ -646,7 +693,7 @@ fun MainScreen(
                                 val count = when (group) {
                                     "Tümü" -> m3uEntries.size
                                     "Favoriler" -> m3uEntries.count { m3uFavorites.contains(it.url) }
-                                    else -> m3uEntries.count { it.group == group }
+                                    else -> m3uEntries.count { it.group.ifBlank { "Genel" } == group }
                                 }
                                 FocusRow(
                                     title = "$group ($count)",
