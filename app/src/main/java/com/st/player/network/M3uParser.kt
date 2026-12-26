@@ -4,67 +4,86 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 data class M3uEntry(
     val number: Int,
     val name: String,
-    val url: String,
-    val group: String = "Genel",
-    val logo: String? = null
+    val group: String,
+    val logo: String,
+    val url: String
 )
 
 object M3uParser {
-    private val client = OkHttpClient.Builder()
+    private const val USER_AGENT = "VLC/3.0.20 LibVLC/3.0.20"
+
+    private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 
-    suspend fun fetchEntries(m3uUrl: String): List<M3uEntry> = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url(m3uUrl.trim()).build()
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) error("M3U HTTP ${resp.code}")
-            val body = resp.body?.string().orEmpty()
+    suspend fun fetchEntries(url: String): List<M3uEntry> = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url.trim())
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "*/*")
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("HTTP ${response.code}")
+            }
+            val body = response.body?.string().orEmpty()
             parse(body)
         }
     }
 
     fun parse(content: String): List<M3uEntry> {
-        val result = mutableListOf<M3uEntry>()
-        var pendingName: String? = null
-        var pendingLogo: String? = null
+        if (content.isBlank()) return emptyList()
+
+        val entries = mutableListOf<M3uEntry>()
+        var pendingName = ""
         var pendingGroup = "Genel"
-        var index = 1
+        var pendingLogo = ""
+        var counter = 1
 
-        content.lineSequence().forEach { rawLine ->
-            val line = rawLine.trim()
-            if (line.isEmpty()) return@forEach
-            if (line.startsWith("#EXTINF:", ignoreCase = true)) {
-                val logoMatch = Regex("""tvg-logo="([^"]*)"""").find(line)
-                pendingLogo = logoMatch?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
-
-                val groupMatch = Regex("""group-title="([^"]*)"""").find(line)
-                pendingGroup = groupMatch?.groupValues?.getOrNull(1)?.trim()?.ifBlank { "Genel" } ?: "Genel"
-
-                val commaIdx = line.lastIndexOf(',')
-                pendingName = if (commaIdx != -1) line.substring(commaIdx + 1).trim() else "Kanal $index"
-            } else if (!line.startsWith("#")) {
-                val name = pendingName ?: "Kanal $index"
-                result.add(
-                    M3uEntry(
-                        number = index,
-                        name = name,
-                        url = line,
-                        group = pendingGroup,
-                        logo = pendingLogo
+        content.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .forEach { line ->
+                if (line.startsWith("#EXTINF", ignoreCase = true)) {
+                    pendingGroup = extractAttr(line, "group-title").ifBlank { "Genel" }
+                    pendingLogo = extractAttr(line, "tvg-logo")
+                    val commaIdx = line.lastIndexOf(',')
+                    pendingName = if (commaIdx >= 0 && commaIdx + 1 < line.length) {
+                        line.substring(commaIdx + 1).trim()
+                    } else {
+                        "Kanal $counter"
+                    }
+                } else if (!line.startsWith("#")) {
+                    entries.add(
+                        M3uEntry(
+                            number = counter++,
+                            name = pendingName.ifBlank { "Kanal ${counter - 1}" },
+                            group = pendingGroup,
+                            logo = pendingLogo,
+                            url = line
+                        )
                     )
-                )
-                index++
-                pendingName = null
-                pendingLogo = null
-                pendingGroup = "Genel"
+                    pendingName = ""
+                    pendingGroup = "Genel"
+                    pendingLogo = ""
+                }
             }
-        }
-        return result
+
+        return entries
+    }
+
+    private fun extractAttr(line: String, attr: String): String {
+        val regex = Regex("""$attr\s*=\s*"([^"]*)"""", RegexOption.IGNORE_CASE)
+        return regex.find(line)?.groupValues?.getOrNull(1)?.trim().orEmpty()
     }
 }
