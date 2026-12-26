@@ -500,7 +500,7 @@ fun MainScreen(
     fun toggleCurrentFavorite() {
         when (activeTab) {
             SectionTab.LIVE, SectionTab.FAVORITES -> {
-                val streamId = selectedLiveStream?.streamId ?: return
+                val streamId: Int = selectedLiveStream?.streamId ?: return
                 favorites = prefs.toggleFavorite(streamId)
                 statusMessage = if (favorites.contains(streamId)) "Favorilere eklendi." else "Favorilerden çıkarıldı."
             }
@@ -1050,13 +1050,14 @@ fun MainScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         items(seasonEpisodes, key = { ep: EpisodeItem -> ep.id }) { ep: EpisodeItem ->
+                            val episodeIdInt = ep.id.toIntOrNull() ?: 0
                             FocusRow(
                                 title = "Bölüm ${ep.episodeNum}: ${ep.title.ifBlank { "Bölüm ${ep.episodeNum}" }}",
                                 selected = false,
                                 onClick = {
                                     val currentApi = api ?: return@FocusRow
                                     selectedEpisodeTitle = "$currentSeriesTitle - S${selectedSeason}E${ep.episodeNum}"
-                                    selectedEpisodeUrl = currentApi.buildSeriesStreamUrl(ep.id, ep.containerExtension)
+                                    selectedEpisodeUrl = currentApi.buildSeriesStreamUrl(episodeIdInt, ep.containerExtension)
                                     activeSeriesTitle = null
                                     isFullScreen = true
                                 }
