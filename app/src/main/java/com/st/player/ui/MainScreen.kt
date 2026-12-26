@@ -123,6 +123,7 @@ fun MainScreen(
 
     var liveCategories by remember { mutableStateOf<List<LiveCategory>>(emptyList()) }
     var liveStreams by remember { mutableStateOf<List<LiveStream>>(emptyList()) }
+    var favoriteLiveStreams by remember { mutableStateOf<List<LiveStream>>(emptyList()) }
     var selectedLiveCategoryId by remember { mutableStateOf<String?>(null) }
     var selectedLiveStream by remember { mutableStateOf<LiveStream?>(null) }
     var currentEpg by remember { mutableStateOf<List<EpgListing>>(emptyList()) }
@@ -155,6 +156,22 @@ fun MainScreen(
         if (api != null && showLogin) {
             runCatching { accountSummary = api.getAccountSummary() }
                 .onFailure { accountSummary = "Hesap bilgisi alınamadı: ${it.message}" }
+        }
+    }
+
+    fun refreshFavoritesList(targetApi: XtreamApi?, cats: List<LiveCategory>, favIds: Set<Int>) {
+        if (targetApi == null || favIds.isEmpty()) {
+            favoriteLiveStreams = emptyList()
+            return
+        }
+        scope.launch {
+            val pool = linkedMapOf<Int, LiveStream>()
+            liveStreams.filter { favIds.contains(it.streamId) }.forEach { pool[it.streamId] = it }
+            cats.take(15).forEach { cat ->
+                val list = runCatching { targetApi.getLiveStreams(cat.categoryId) }.getOrDefault(emptyList())
+                list.filter { favIds.contains(it.streamId) }.forEach { pool[it.streamId] = it }
+            }
+            favoriteLiveStreams = pool.values.toList()
         }
     }
 
@@ -218,6 +235,9 @@ fun MainScreen(
                                 selectedLiveStream = loaded.firstOrNull { it.streamId == lastStreamId }
                                     ?: loaded.firstOrNull()
                             }
+                        }
+                        if (tab == SectionTab.FAVORITES) {
+                            refreshFavoritesList(targetApi, cats, favorites)
                         }
                         statusMessage = if (cats.isEmpty()) "Canlı kategori bulunamadı." else null
                     }
@@ -502,6 +522,7 @@ fun MainScreen(
             SectionTab.LIVE, SectionTab.FAVORITES -> {
                 val streamId: Int = selectedLiveStream?.streamId ?: return
                 favorites = prefs.toggleFavorite(streamId)
+                favoriteLiveStreams = favoriteLiveStreams.filter { favorites.contains(it.streamId) }
                 statusMessage = if (favorites.contains(streamId)) "Favorilere eklendi." else "Favorilerden çıkarıldı."
             }
             SectionTab.M3U -> {
@@ -529,7 +550,8 @@ fun MainScreen(
             selectedM3uEntry = ChannelSelectionHelper.nextM3uEntry(list, selectedM3uEntry, delta)
             return
         }
-        selectedLiveStream = ChannelSelectionHelper.nextLiveStream(liveStreams, selectedLiveStream, delta)
+        val pool = if (activeTab == SectionTab.FAVORITES && favoriteLiveStreams.isNotEmpty()) favoriteLiveStreams else liveStreams
+        selectedLiveStream = ChannelSelectionHelper.nextLiveStream(pool, selectedLiveStream, delta)
     }
 
     fun selectChannelByNumber(num: Int) {
@@ -820,9 +842,13 @@ fun MainScreen(
                             }
                         }
                         SectionTab.LIVE, SectionTab.FAVORITES -> {
-                            val filtered = liveStreams
-                                .filter { activeTab != SectionTab.FAVORITES || favorites.contains(it.streamId) }
-                                .filter { q.isEmpty() || it.name.lowercase().contains(q) }
+                            val sourceList = if (activeTab == SectionTab.FAVORITES) {
+                                (favoriteLiveStreams + liveStreams.filter { favorites.contains(it.streamId) })
+                                    .distinctBy { it.streamId }
+                            } else {
+                                liveStreams
+                            }
+                            val filtered = sourceList.filter { q.isEmpty() || it.name.lowercase().contains(q) }
 
                             if (filtered.isEmpty()) {
                                 item {
@@ -871,7 +897,10 @@ fun MainScreen(
                                             color = Color(0xFFFFD54F),
                                             fontSize = 18.sp,
                                             modifier = Modifier
-                                                .clickable { favorites = prefs.toggleFavorite(stream.streamId) }
+                                                .clickable {
+                                                    favorites = prefs.toggleFavorite(stream.streamId)
+                                                    favoriteLiveStreams = favoriteLiveStreams.filter { favorites.contains(it.streamId) }
+                                                }
                                                 .padding(horizontal = 6.dp)
                                         )
                                     }
