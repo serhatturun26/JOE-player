@@ -443,7 +443,7 @@ fun MainScreen(
         SectionTab.VOD -> selectedVodTitle
         SectionTab.SERIES -> selectedEpisodeTitle
     }
-    val activeChannelNum = when (activeTab) {
+    val activeChannelNum: Int? = when (activeTab) {
         SectionTab.LIVE, SectionTab.FAVORITES -> selectedLiveStream?.num
         SectionTab.M3U -> selectedM3uEntry?.number
         else -> null
@@ -533,7 +533,7 @@ fun MainScreen(
             showOsdInitially = true,
             onZapPrev = { zapLive(-1) },
             onZapNext = { zapLive(1) },
-            onSelectChannelNumber = { selectChannelByNumber(it) },
+            onSelectChannelNumber = { num: Int -> selectChannelByNumber(num) },
             onExitFullScreen = { isFullScreen = false }
         )
         return
