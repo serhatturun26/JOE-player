@@ -99,6 +99,7 @@ fun MainScreen(
     var passInput by remember { mutableStateOf(initialCredentials?.password.orEmpty()) }
     var m3uInput by remember { mutableStateOf(prefs.getM3uUrl()) }
     var showLogin by remember { mutableStateOf(initialCredentials == null && prefs.getM3uUrl().isBlank()) }
+    var accountSummary by remember { mutableStateOf<String?>(null) }
 
     var activeTab by remember {
         mutableStateOf(
@@ -147,6 +148,13 @@ fun MainScreen(
     var isFullScreen by remember { mutableStateOf(false) }
 
     val api = remember(credentials) { credentials?.let { XtreamApi(it) } }
+
+    LaunchedEffect(api, showLogin) {
+        if (api != null && showLogin) {
+            runCatching { accountSummary = api.getAccountSummary() }
+                .onFailure { accountSummary = "Hesap bilgisi alınamadı: ${it.message}" }
+        }
+    }
 
     fun loadM3uPlaylist(url: String) {
         val cleanUrl = url.trim()
@@ -289,6 +297,14 @@ fun MainScreen(
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold
                 )
+
+                if (accountSummary != null) {
+                    Text(
+                        text = accountSummary.orEmpty(),
+                        color = Color(0xFFFFD54F),
+                        fontSize = 12.sp
+                    )
+                }
 
                 if (savedAccounts.isNotEmpty()) {
                     Text(
