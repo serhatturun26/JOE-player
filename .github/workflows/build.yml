@@ -25,7 +25,6 @@ jobs:
           grep -q '^android\.useAndroidX=' gradle.properties || echo 'android.useAndroidX=true' >> gradle.properties
           grep -q '^android\.nonTransitiveRClass=' gradle.properties || echo 'android.nonTransitiveRClass=true' >> gradle.properties
           grep -q '^org\.gradle\.jvmargs=' gradle.properties || echo 'org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8' >> gradle.properties
-          cat gradle.properties
 
       - name: Ensure Gradle wrapper
         run: |
@@ -34,15 +33,14 @@ jobs:
           fi
           chmod +x ./gradlew
 
-      - name: Debug MainScreen around line 1009
+      - name: Inspect MainScreen line 1009
         run: |
           FILE="app/src/main/java/com/st/player/ui/MainScreen.kt"
-          if [ -f "$FILE" ]; then
-            wc -l "$FILE"
-            nl -ba "$FILE" | sed -n '1004,1014p'
-          else
-            echo "MainScreen.kt bulunamadi"
-          fi
+          echo "=== HEAD / WC ==="
+          git rev-parse --short HEAD
+          wc -l "$FILE"
+          echo "=== LINES 1004-1014 ==="
+          nl -ba "$FILE" | sed -n '1004,1014p'
 
       - name: Build Debug APK
         run: ./gradlew clean assembleDebug --console=plain
