@@ -5,10 +5,17 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.st.player.model.XtreamCredentials
 import com.st.player.network.M3uEntry
+import java.security.MessageDigest
 
 class PrefsStorage(context: Context) {
     private val prefs = context.getSharedPreferences("st_player_prefs", Context.MODE_PRIVATE)
     private val gson = Gson()
+
+    private fun stableKey(prefix: String, raw: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+        val hex = digest.joinToString("") { "%02x".format(it) }.take(16)
+        return "${prefix}_$hex"
+    }
 
     fun saveCredentials(creds: XtreamCredentials) {
         val clean = XtreamCredentials(
@@ -102,12 +109,12 @@ class PrefsStorage(context: Context) {
     fun savePlaybackPosition(mediaKey: String, positionMs: Long) {
         if (mediaKey.isBlank()) return
         val safePos = if (positionMs < 15_000L) 0L else positionMs
-        prefs.edit().putLong("pos_${mediaKey.hashCode()}", safePos).apply()
+        prefs.edit().putLong(stableKey("pos", mediaKey), safePos).apply()
     }
 
     fun getPlaybackPosition(mediaKey: String): Long {
         if (mediaKey.isBlank()) return 0L
-        return prefs.getLong("pos_${mediaKey.hashCode()}", 0L)
+        return prefs.getLong(stableKey("pos", mediaKey), 0L)
     }
 
     fun getFavorites(): Set<Int> =
