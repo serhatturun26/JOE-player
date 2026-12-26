@@ -31,6 +31,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -62,11 +63,14 @@ import com.st.player.model.SeriesItem
 import com.st.player.model.VodCategory
 import com.st.player.model.VodStream
 import com.st.player.model.XtreamCredentials
+import com.st.player.network.LanPlaylistServer
 import com.st.player.network.M3uEntry
 import com.st.player.network.M3uParser
 import com.st.player.network.XtreamApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class SectionTab(val label: String) {
     LIVE("Canlı TV"),
@@ -113,6 +117,23 @@ fun MainScreen(
     var m3uInput by remember { mutableStateOf(prefs.getM3uUrl()) }
     var showLogin by remember { mutableStateOf(initialCredentials == null && prefs.getM3uUrl().isBlank()) }
     var accountSummary by remember { mutableStateOf<String?>(null) }
+
+    var lanShareUrl by remember { mutableStateOf<String?>(null) }
+    var lanImportUrl by remember { mutableStateOf("") }
+    var showQrModal by remember { mutableStateOf(false) }
+
+    val lanServer = remember {
+        LanPlaylistServer(port = 8787) {
+            LanPlaylistServer.fromCredentials(
+                creds = credentials,
+                m3uUrl = m3uInput.ifBlank { prefs.getM3uUrl() }
+            )
+        }
+    }
+
+    DisposableEffect(lanServer) {
+        onDispose { lanServer.stop() }
+    }
 
     var activeTab by remember {
         mutableStateOf(
@@ -177,22 +198,6 @@ fun MainScreen(
         }
     }
 
-    fun refreshFavoritesList(targetApi: XtreamApi?, cats: List<LiveCategory>, favIds: Set<Int>) {
-        if (targetApi == null || favIds.isEmpty()) {
-            favoriteLiveStreams = emptyList()
-            return
-        }
-        scope.launch {
-            val pool = linkedMapOf<Int, LiveStream>()
-            liveStreams.filter { favIds.contains(it.streamId) }.forEach { pool[it.streamId] = it }
-            cats.take(15).forEach { cat ->
-                val list = runCatching { targetApi.getLiveStreams(cat.categoryId) }.getOrDefault(emptyList())
-                list.filter { favIds.contains(it.streamId) }.forEach { pool[it.streamId] = it }
-            }
-            favoriteLiveStreams = pool.values.toList()
-        }
-    }
-
     fun loadM3uPlaylist(url: String) {
         val cleanUrl = url.trim()
         if (cleanUrl.isBlank()) {
@@ -216,8 +221,7 @@ fun MainScreen(
                 prefs.saveM3uCache(parsed)
                 selectedM3uGroup = "Tümü"
                 val lastUrl = prefs.getLastM3uUrl()
-                selectedM3uEntry = parsed.firstOrNull { it.url == lastUrl }
-                    ?: parsed.firstOrNull()
+                selectedM3uEntry = parsed.firstOrNull { it.url == lastUrl } ?: parsed.firstOrNull()
                 statusMessage = if (parsed.isEmpty()) "M3U içinde yayın bulunamadı." else null
             }.onFailure { err ->
                 val cached = prefs.getM3uCache()
@@ -254,12 +258,17 @@ fun MainScreen(
                             val loaded = targetApi.getLiveStreams(catId)
                             liveStreams = loaded
                             if (selectedLiveStream == null) {
-                                selectedLiveStream = loaded.firstOrNull { it.streamId == lastStreamId }
-                                    ?: loaded.firstOrNull()
+                                selectedLiveStream = loaded.firstOrNull { it.streamId == lastStreamId } ?: loaded.firstOrNull()
                             }
                         }
                         if (tab == SectionTab.FAVORITES) {
-                            refreshFavoritesList(targetApi, cats, favorites)
+                            val pool = linkedMapOf<Int, LiveStream>()
+                            liveStreams.filter { favorites.contains(it.streamId) }.forEach { pool[it.streamId] = it }
+                            cats.take(15).forEach { cat ->
+                                val list = runCatching { targetApi.getLiveStreams(cat.categoryId) }.getOrDefault(emptyList())
+                                list.filter { favorites.contains(it.streamId) }.forEach { pool[it.streamId] = it }
+                            }
+                            favoriteLiveStreams = pool.values.toList()
                         }
                         statusMessage = if (cats.isEmpty()) "Canlı kategori bulunamadı." else null
                     }
@@ -316,9 +325,7 @@ fun MainScreen(
             runCatching { channelListState.animateScrollToItem(idx) }
         }
         val cached = epgCache.get(streamId)
-        if (cached.isNotEmpty()) {
-            currentEpg = cached
-        }
+        if (cached.isNotEmpty()) currentEpg = cached
         if (api != null) {
             while (true) {
                 val fetched = runCatching { api.getShortEpg(streamId, limit = 2) }.getOrDefault(emptyList())
@@ -335,13 +342,10 @@ fun MainScreen(
 
     LaunchedEffect(selectedM3uEntry?.url) {
         val entryUrl = selectedM3uEntry?.url
-        if (!entryUrl.isNullOrBlank()) {
-            prefs.saveLastM3uUrl(entryUrl)
-        }
+        if (!entryUrl.isNullOrBlank()) prefs.saveLastM3uUrl(entryUrl)
     }
 
     val canGoBackFromLogin = api != null || prefs.getM3uUrl().isNotBlank() || prefs.getM3uCache().isNotEmpty()
-
     BackHandler(enabled = showLogin && canGoBackFromLogin) {
         showLogin = false
         statusMessage = null
@@ -357,148 +361,41 @@ fun MainScreen(
         ) {
             Column(
                 modifier = Modifier
-                    .width(500.dp)
+                    .width(520.dp)
                     .background(Color(0xFF121B2B), RoundedCornerShape(10.dp))
                     .border(1.dp, Color(0xFF00E5FF), RoundedCornerShape(10.dp))
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "ST PLAYER • HESAP & M3U",
-                        color = Color(0xFF00E5FF),
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("ST PLAYER • HESAP & LAN QR", color = Color(0xFF00E5FF), fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     if (canGoBackFromLogin) {
                         Box(
                             modifier = Modifier
                                 .background(Color(0xFF162236), RoundedCornerShape(6.dp))
                                 .border(1.dp, Color(0xFF263248), RoundedCornerShape(6.dp))
-                                .clickable {
-                                    if (api == null && activeTab == SectionTab.M3U && m3uEntries.isEmpty()) {
-                                        val cached = prefs.getM3uCache()
-                                        if (cached.isNotEmpty()) {
-                                            m3uEntries = cached
-                                            val lastUrl = prefs.getLastM3uUrl()
-                                            selectedM3uEntry = cached.firstOrNull { it.url == lastUrl } ?: cached.firstOrNull()
-                                        }
-                                    }
-                                    showLogin = false
-                                    statusMessage = null
-                                }
-                                .focusable()
+                                .clickable { showLogin = false; statusMessage = null }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
-                            Text(
-                                text = "← Geri",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Text("← Geri", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
 
                 if (accountSummary != null) {
-                    Text(
-                        text = accountSummary.orEmpty(),
-                        color = Color(0xFFFFD54F),
-                        fontSize = 12.sp
-                    )
+                    Text(accountSummary.orEmpty(), color = Color(0xFFFFD54F), fontSize = 12.sp)
                 }
 
-                if (savedAccounts.isNotEmpty()) {
-                    Text(
-                        text = "Kayıtlı Hesaplar",
-                        color = Color(0xFFB0BEC5),
-                        fontSize = 12.sp
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(savedAccounts) { acc ->
-                            Row(
-                                modifier = Modifier
-                                    .background(Color(0xFF1A2942), RoundedCornerShape(6.dp))
-                                    .border(1.dp, Color(0xFF263248), RoundedCornerShape(6.dp))
-                                    .clickable {
-                                        serverInput = acc.serverUrl
-                                        userInput = acc.username
-                                        passInput = acc.password
-                                        prefs.saveCredentials(acc)
-                                        savedAccounts = prefs.getSavedAccounts()
-                                        credentials = acc
-                                        selectedLiveStream = null
-                                        activeTab = SectionTab.LIVE
-                                        showLogin = false
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "${acc.username} @ ${acc.serverUrl.removePrefix("http://").removePrefix("https://")}",
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "×",
-                                    color = Color(0xFFFF6B6B),
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.clickable {
-                                        savedAccounts = prefs.removeAccount(acc)
-                                        credentials = prefs.loadCredentials()
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
+                OutlinedTextField(value = serverInput, onValueChange = { serverInput = it }, label = { Text("Sunucu URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = userInput, onValueChange = { userInput = it }, label = { Text("Kullanıcı Adı") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = passInput, onValueChange = { passInput = it }, label = { Text("Şifre") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = m3uInput, onValueChange = { m3uInput = it }, label = { Text("M3U / M3U8 URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
-                OutlinedTextField(
-                    value = serverInput,
-                    onValueChange = { serverInput = it },
-                    label = { Text("Sunucu URL (http://...:8080)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = userInput,
-                    onValueChange = { userInput = it },
-                    label = { Text("Kullanıcı Adı") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = passInput,
-                    onValueChange = { passInput = it },
-                    label = { Text("Şifre") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = m3uInput,
-                    onValueChange = { m3uInput = it },
-                    label = { Text("Alternatif M3U / M3U8 URL") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                val currentStatus = statusMessage
-                if (currentStatus != null) {
-                    Text(text = currentStatus, color = Color(0xFFFF6B6B), fontSize = 13.sp)
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
                             val raw = serverInput.trim()
@@ -514,20 +411,85 @@ fun MainScreen(
                             }
                         },
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Xtream Bağlan")
-                    }
+                    ) { Text("Xtream Bağlan") }
+
                     Button(
                         onClick = {
-                            if (m3uInput.isNotBlank()) {
-                                activeTab = SectionTab.M3U
-                                showLogin = false
-                                loadM3uPlaylist(m3uInput)
+                            val url = lanServer.start()
+                            if (url != null) {
+                                lanShareUrl = url
+                                showQrModal = true
+                                statusMessage = "LAN QR aktif: $url"
+                            } else {
+                                statusMessage = "Yerel Wi-Fi/LAN IP bulunamadı."
                             }
                         },
                         modifier = Modifier.weight(1f)
+                    ) { Text("QR Gönder") }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = lanImportUrl,
+                        onValueChange = { lanImportUrl = it },
+                        label = { Text("Aynı Ağdaki Cihaz URL (http://...:8787)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(onClick = {
+                        scope.launch {
+                            statusMessage = "LAN'dan liste alınıyor..."
+                            runCatching {
+                                withContext(Dispatchers.IO) { LanPlaylistServer.fetchPayloadFromUrl(lanImportUrl) }
+                            }.onSuccess { payload ->
+                                if (payload.type == "xtream" && payload.serverUrl.isNotBlank()) {
+                                    val creds = XtreamCredentials(payload.serverUrl, payload.username, payload.password)
+                                    prefs.saveCredentials(creds)
+                                    savedAccounts = prefs.getSavedAccounts()
+                                    credentials = creds
+                                    activeTab = SectionTab.LIVE
+                                    showLogin = false
+                                    statusMessage = "Xtream listesi LAN'dan alındı."
+                                } else if (payload.m3uUrl.isNotBlank()) {
+                                    m3uInput = payload.m3uUrl
+                                    prefs.saveM3uUrl(payload.m3uUrl)
+                                    activeTab = SectionTab.M3U
+                                    showLogin = false
+                                    loadM3uPlaylist(payload.m3uUrl)
+                                }
+                            }.onFailure {
+                                statusMessage = "LAN alma hatası: ${it.message}"
+                            }
+                        }
+                    }) { Text("Al") }
+                }
+
+                if (statusMessage != null) {
+                    Text(statusMessage.orEmpty(), color = Color(0xFFFF6B6B), fontSize = 12.sp)
+                }
+            }
+
+            if (showQrModal && lanShareUrl != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xCC000000))
+                        .clickable { showQrModal = false },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .background(Color(0xFF101828), RoundedCornerShape(12.dp))
+                            .border(1.dp, Color(0xFF00E5FF), RoundedCornerShape(12.dp))
+                            .clickable(enabled = false) {}
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("M3U Yükle")
+                        Text("Aynı Modeme Bağlı Cihazdan Tara", color = Color.White, fontWeight = FontWeight.Bold)
+                        QrCodeView(content = lanShareUrl.orEmpty(), size = 230.dp)
+                        Text(lanShareUrl.orEmpty(), color = Color(0xFF00E5FF), fontSize = 12.sp)
+                        Button(onClick = { showQrModal = false }) { Text("Kapat") }
                     }
                 }
             }
@@ -566,55 +528,14 @@ fun MainScreen(
         else -> ""
     }
     val resumePositionMs = if (!isLiveTab) prefs.getPlaybackPosition(mediaResumeKey) else 0L
-
-    val m3uGroups = remember(m3uEntries, m3uFavorites) {
-        PlaylistSyncHelper.buildM3uGroups(m3uEntries, m3uFavorites)
-    }
+    val m3uGroups = remember(m3uEntries, m3uFavorites) { PlaylistSyncHelper.buildM3uGroups(m3uEntries, m3uFavorites) }
     val visibleM3uEntries = remember(m3uEntries, selectedM3uGroup, searchQuery, m3uFavorites) {
-        PlaylistSyncHelper.filterM3uEntries(
-            entries = m3uEntries,
-            selectedGroup = selectedM3uGroup,
-            query = searchQuery,
-            favorites = m3uFavorites
-        )
+        PlaylistSyncHelper.filterM3uEntries(m3uEntries, selectedM3uGroup, searchQuery, m3uFavorites)
     }
 
     LaunchedEffect(visibleM3uEntries, activeTab) {
         if (activeTab == SectionTab.M3U) {
             selectedM3uEntry = PlaylistSyncHelper.reconcileSelectedM3u(visibleM3uEntries, selectedM3uEntry)
-        }
-    }
-
-    val isCurrentFavorite = when (activeTab) {
-        SectionTab.LIVE, SectionTab.FAVORITES -> selectedLiveStream?.let { favorites.contains(it.streamId) } ?: false
-        SectionTab.M3U -> selectedM3uEntry?.let { m3uFavorites.contains(it.url) } ?: false
-        else -> false
-    }
-
-    fun toggleCurrentFavorite() {
-        when (activeTab) {
-            SectionTab.LIVE, SectionTab.FAVORITES -> {
-                val streamId: Int = selectedLiveStream?.streamId ?: return
-                favorites = prefs.toggleFavorite(streamId)
-                favoriteLiveStreams = favoriteLiveStreams.filter { favorites.contains(it.streamId) }
-                statusMessage = if (favorites.contains(streamId)) "Favorilere eklendi." else "Favorilerden çıkarıldı."
-            }
-            SectionTab.M3U -> {
-                val url = selectedM3uEntry?.url ?: return
-                m3uFavorites = prefs.toggleM3uFavorite(url)
-                val added = m3uFavorites.contains(url)
-                if (selectedM3uGroup == "Favoriler") {
-                    val updated = PlaylistSyncHelper.filterM3uEntries(
-                        entries = m3uEntries,
-                        selectedGroup = selectedM3uGroup,
-                        query = searchQuery,
-                        favorites = m3uFavorites
-                    )
-                    selectedM3uEntry = PlaylistSyncHelper.reconcileSelectedM3u(updated, selectedM3uEntry)
-                }
-                statusMessage = if (added) "Favorilere eklendi." else "Favorilerden çıkarıldı."
-            }
-            else -> Unit
         }
     }
 
@@ -631,27 +552,15 @@ fun MainScreen(
     fun selectChannelByNumber(num: Int) {
         if (activeTab == SectionTab.M3U) {
             val result = ChannelSelectionHelper.selectM3uByNumber(m3uEntries, num)
-            if (result.m3uEntry != null) {
-                selectedM3uEntry = result.m3uEntry
-                statusMessage = null
-            } else {
-                statusMessage = result.errorMessage
-            }
+            if (result.m3uEntry != null) selectedM3uEntry = result.m3uEntry else statusMessage = result.errorMessage
             return
         }
         val result = ChannelSelectionHelper.selectLiveByNumber(liveStreams, num)
-        if (result.liveStream != null) {
-            selectedLiveStream = result.liveStream
-            statusMessage = null
-        } else {
-            statusMessage = result.errorMessage
-        }
+        if (result.liveStream != null) selectedLiveStream = result.liveStream else statusMessage = result.errorMessage
     }
 
     if (isFullScreen && activePlayUrl.isNotEmpty()) {
-        BackHandler {
-            isFullScreen = false
-        }
+        BackHandler { isFullScreen = false }
         VideoPlayer(
             streamUrl = activePlayUrl,
             title = activePlayTitle,
@@ -671,20 +580,10 @@ fun MainScreen(
         return
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF0A0F1A))
-            .statusBarsPadding()
-    ) {
+    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0A0F1A)).statusBarsPadding()) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .background(Color(0xFF101828))
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().height(64.dp).background(Color(0xFF101828)).horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -693,440 +592,144 @@ fun MainScreen(
                     val selected = tab == activeTab
                     Box(
                         modifier = Modifier
-                            .background(
-                                if (selected) Color(0xFF1E3A5F) else Color(0xFF162236),
-                                RoundedCornerShape(6.dp)
-                            )
-                            .border(
-                                if (selected) 1.dp else 0.dp,
-                                if (selected) Color(0xFF00E5FF) else Color.Transparent,
-                                RoundedCornerShape(6.dp)
-                            )
-                            .clickable {
-                                activeTab = tab
-                                loadTabData(api, tab)
-                            }
+                            .background(if (selected) Color(0xFF1E3A5F) else Color(0xFF162236), RoundedCornerShape(6.dp))
+                            .border(if (selected) 1.dp else 0.dp, if (selected) Color(0xFF00E5FF) else Color.Transparent, RoundedCornerShape(6.dp))
+                            .clickable { activeTab = tab; loadTabData(api, tab) }
                             .focusable()
                             .padding(horizontal = 10.dp, vertical = 8.dp)
-                    ) {
-                        Text(tab.label, color = Color.White, fontSize = 12.sp)
-                    }
+                    ) { Text(tab.label, color = Color.White, fontSize = 12.sp) }
                 }
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Ara...", fontSize = 12.sp) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .width(150.dp)
-                        .height(48.dp)
-                )
-                if (searchQuery.isNotEmpty()) {
-                    Text(
-                        text = "×",
-                        color = Color(0xFFFF6B6B),
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clickable { searchQuery = "" }
-                            .padding(horizontal = 4.dp)
-                    )
-                }
-                if (isLiveTab && (selectedLiveStream != null || selectedM3uEntry != null)) {
-                    Box(
-                        modifier = Modifier
-                            .background(Color(0xFF162236), RoundedCornerShape(6.dp))
-                            .clickable { toggleCurrentFavorite() }
-                            .focusable()
-                            .padding(horizontal = 10.dp, vertical = 9.dp)
-                    ) {
-                        Text(
-                            text = if (isCurrentFavorite) "★ Favori" else "☆ Favori",
-                            color = Color(0xFFFFD54F),
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .background(Color(0xFF162236), RoundedCornerShape(6.dp))
-                        .clickable { loadTabData(api, activeTab) }
-                        .focusable()
-                        .padding(horizontal = 10.dp, vertical = 9.dp)
-                ) {
-                    Text("Yenile", color = Color(0xFF00E5FF), fontSize = 12.sp)
-                }
-                Box(
-                    modifier = Modifier
-                        .background(Color(0xFF1E3A5F), RoundedCornerShape(6.dp))
-                        .clickable { showLogin = true }
-                        .focusable()
-                        .padding(horizontal = 12.dp, vertical = 9.dp)
-                ) {
-                    Text("Hesap", color = Color.White, fontSize = 12.sp)
+                OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it }, placeholder = { Text("Ara...", fontSize = 12.sp) }, singleLine = true, modifier = Modifier.width(150.dp).height(48.dp))
+                Box(modifier = Modifier.background(Color(0xFF1E3A5F), RoundedCornerShape(6.dp)).clickable { showLogin = true }.focusable().padding(horizontal = 12.dp, vertical = 9.dp)) {
+                    Text("Hesap / QR", color = Color.White, fontSize = 12.sp)
                 }
             }
 
-            val currentStatus = statusMessage
-            if (currentStatus != null) {
-                Text(
-                    text = currentStatus,
-                    color = Color(0xFF00E5FF),
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            Row(modifier = Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 LazyColumn(
-                    modifier = Modifier
-                        .weight(0.24f)
-                        .fillMaxHeight()
-                        .focusRequester(categoryListFocus)
+                    modifier = Modifier.weight(0.24f).fillMaxHeight().focusRequester(categoryListFocus)
                         .onKeyEvent { event ->
-                            val native = event.nativeKeyEvent
-                            if (native.action == KeyEvent.ACTION_DOWN && native.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                                runCatching { channelListFocus.requestFocus() }
-                                true
+                            if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                                runCatching { channelListFocus.requestFocus() }; true
                             } else false
                         }
-                        .background(Color(0xFF121B2B), RoundedCornerShape(8.dp))
-                        .padding(6.dp),
+                        .background(Color(0xFF121B2B), RoundedCornerShape(8.dp)).padding(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     when (activeTab) {
-                        SectionTab.M3U -> {
-                            items(m3uGroups, key = { it }) { group ->
-                                val count = when (group) {
-                                    "Tümü" -> m3uEntries.size
-                                    "Favoriler" -> m3uEntries.count { m3uFavorites.contains(it.url) }
-                                    else -> m3uEntries.count { it.group.ifBlank { "Genel" } == group }
+                        SectionTab.M3U -> items(m3uGroups, key = { it }) { group ->
+                            FocusRow(title = group, selected = group == selectedM3uGroup, onClick = { selectedM3uGroup = group })
+                        }
+                        SectionTab.LIVE, SectionTab.FAVORITES -> items(liveCategories, key = { it.categoryId }) { cat ->
+                            FocusRow(
+                                title = cat.categoryName,
+                                selected = cat.categoryId == selectedLiveCategoryId,
+                                onClick = {
+                                    selectedLiveCategoryId = cat.categoryId
+                                    scope.launch { liveStreams = api?.getLiveStreams(cat.categoryId).orEmpty() }
                                 }
-                                FocusRow(
-                                    title = "$group ($count)",
-                                    selected = group == selectedM3uGroup,
-                                    onClick = { selectedM3uGroup = group }
-                                )
-                            }
+                            )
                         }
-                        SectionTab.LIVE, SectionTab.FAVORITES -> {
-                            items(liveCategories, key = { it.categoryId }) { cat ->
-                                FocusRow(
-                                    title = cat.categoryName,
-                                    selected = cat.categoryId == selectedLiveCategoryId,
-                                    onClick = {
-                                        selectedLiveCategoryId = cat.categoryId
-                                        scope.launch {
-                                            runCatching { liveStreams = api?.getLiveStreams(cat.categoryId).orEmpty() }
-                                                .onFailure { statusMessage = "Kanal hatası: ${it.message}" }
-                                        }
-                                    }
-                                )
-                            }
+                        SectionTab.VOD -> items(vodCategories, key = { it.categoryId }) { cat ->
+                            FocusRow(
+                                title = cat.categoryName,
+                                selected = cat.categoryId == selectedVodCategoryId,
+                                onClick = {
+                                    selectedVodCategoryId = cat.categoryId
+                                    scope.launch { vodStreams = api?.getVodStreams(cat.categoryId).orEmpty() }
+                                }
+                            )
                         }
-                        SectionTab.VOD -> {
-                            items(vodCategories, key = { it.categoryId }) { cat ->
-                                FocusRow(
-                                    title = cat.categoryName,
-                                    selected = cat.categoryId == selectedVodCategoryId,
-                                    onClick = {
-                                        selectedVodCategoryId = cat.categoryId
-                                        scope.launch {
-                                            runCatching { vodStreams = api?.getVodStreams(cat.categoryId).orEmpty() }
-                                                .onFailure { statusMessage = "Film hatası: ${it.message}" }
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                        SectionTab.SERIES -> {
-                            items(seriesCategories, key = { it.categoryId }) { cat ->
-                                FocusRow(
-                                    title = cat.categoryName,
-                                    selected = cat.categoryId == selectedSeriesCategoryId,
-                                    onClick = {
-                                        selectedSeriesCategoryId = cat.categoryId
-                                        scope.launch {
-                                            runCatching { seriesList = api?.getSeriesList(cat.categoryId).orEmpty() }
-                                                .onFailure { statusMessage = "Dizi hatası: ${it.message}" }
-                                        }
-                                    }
-                                )
-                            }
+                        SectionTab.SERIES -> items(seriesCategories, key = { it.categoryId }) { cat ->
+                            FocusRow(
+                                title = cat.categoryName,
+                                selected = cat.categoryId == selectedSeriesCategoryId,
+                                onClick = {
+                                    selectedSeriesCategoryId = cat.categoryId
+                                    scope.launch { seriesList = api?.getSeriesList(cat.categoryId).orEmpty() }
+                                }
+                            )
                         }
                     }
                 }
 
                 LazyColumn(
                     state = channelListState,
-                    modifier = Modifier
-                        .weight(0.36f)
-                        .fillMaxHeight()
-                        .focusRequester(channelListFocus)
+                    modifier = Modifier.weight(0.36f).fillMaxHeight().focusRequester(channelListFocus)
                         .onKeyEvent { event ->
-                            val native = event.nativeKeyEvent
-                            if (native.action == KeyEvent.ACTION_DOWN && native.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                                runCatching { categoryListFocus.requestFocus() }
-                                true
+                            if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                                runCatching { categoryListFocus.requestFocus() }; true
                             } else false
                         }
-                        .background(Color(0xFF121B2B), RoundedCornerShape(8.dp))
-                        .padding(6.dp),
+                        .background(Color(0xFF121B2B), RoundedCornerShape(8.dp)).padding(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     val q = searchQuery.trim().lowercase()
                     when (activeTab) {
-                        SectionTab.M3U -> {
-                            if (visibleM3uEntries.isEmpty()) {
-                                item {
-                                    EmptyFilterNotice(
-                                        hasQuery = q.isNotEmpty(),
-                                        onClear = { searchQuery = "" }
-                                    )
-                                }
-                            } else {
-                                items(
-                                    items = visibleM3uEntries,
-                                    key = { "${it.number}_${it.url.hashCode()}" }
-                                ) { entry ->
-                                    val isSelected = entry.url == selectedM3uEntry?.url
-                                    val isFav = m3uFavorites.contains(entry.url)
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(
-                                                if (isSelected) Color(0xFF1E3A5F) else Color.Transparent,
-                                                RoundedCornerShape(6.dp)
-                                            )
-                                            .clickable {
-                                                if (isSelected) {
-                                                    isFullScreen = true
-                                                } else {
-                                                    selectedM3uEntry = entry
-                                                }
-                                            }
-                                            .focusable()
-                                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        AsyncImage(
-                                            model = entry.logo,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(30.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "${entry.number} ${entry.name}",
-                                            color = Color.White,
-                                            fontSize = 14.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            text = if (isFav) "★" else "☆",
-                                            color = Color(0xFFFFD54F),
-                                            fontSize = 18.sp,
-                                            modifier = Modifier
-                                                .clickable { m3uFavorites = prefs.toggleM3uFavorite(entry.url) }
-                                                .padding(horizontal = 6.dp)
-                                        )
-                                    }
-                                }
+                        SectionTab.M3U -> items(visibleM3uEntries.filter { q.isEmpty() || it.name.lowercase().contains(q) }, key = { "${it.number}_${it.url.hashCode()}" }) { entry ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().background(if (entry.url == selectedM3uEntry?.url) Color(0xFF1E3A5F) else Color.Transparent, RoundedCornerShape(6.dp))
+                                    .clickable { if (entry.url == selectedM3uEntry?.url) isFullScreen = true else selectedM3uEntry = entry }
+                                    .focusable().padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AsyncImage(model = entry.logo, contentDescription = null, modifier = Modifier.size(30.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("${entry.number} ${entry.name}", color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             }
                         }
-                        SectionTab.LIVE, SectionTab.FAVORITES -> {
-                            val sourceList = if (activeTab == SectionTab.FAVORITES) {
-                                (favoriteLiveStreams + liveStreams.filter { favorites.contains(it.streamId) })
-                                    .distinctBy { it.streamId }
-                            } else {
-                                liveStreams
-                            }
-                            val filtered = sourceList.filter { q.isEmpty() || it.name.lowercase().contains(q) }
-
-                            if (filtered.isEmpty()) {
-                                item {
-                                    EmptyFilterNotice(
-                                        hasQuery = q.isNotEmpty(),
-                                        onClear = { searchQuery = "" }
-                                    )
-                                }
-                            } else {
-                                items(filtered, key = { it.streamId }) { stream ->
-                                    val isFav = favorites.contains(stream.streamId)
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(
-                                                if (stream.streamId == selectedLiveStream?.streamId) Color(0xFF1E3A5F) else Color.Transparent,
-                                                RoundedCornerShape(6.dp)
-                                            )
-                                            .clickable {
-                                                if (selectedLiveStream?.streamId == stream.streamId) {
-                                                    isFullScreen = true
-                                                } else {
-                                                    selectedLiveStream = stream
-                                                }
-                                            }
-                                            .focusable()
-                                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        AsyncImage(
-                                            model = stream.streamIcon,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(30.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "${stream.num} ${stream.name}",
-                                            color = Color.White,
-                                            fontSize = 14.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            text = if (isFav) "★" else "☆",
-                                            color = Color(0xFFFFD54F),
-                                            fontSize = 18.sp,
-                                            modifier = Modifier
-                                                .clickable {
-                                                    favorites = prefs.toggleFavorite(stream.streamId)
-                                                    favoriteLiveStreams = favoriteLiveStreams.filter { favorites.contains(it.streamId) }
-                                                }
-                                                .padding(horizontal = 6.dp)
-                                        )
-                                    }
-                                }
+                        SectionTab.LIVE, SectionTab.FAVORITES -> items(liveStreams.filter { q.isEmpty() || it.name.lowercase().contains(q) }, key = { it.streamId }) { stream ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().background(if (stream.streamId == selectedLiveStream?.streamId) Color(0xFF1E3A5F) else Color.Transparent, RoundedCornerShape(6.dp))
+                                    .clickable { if (selectedLiveStream?.streamId == stream.streamId) isFullScreen = true else selectedLiveStream = stream }
+                                    .focusable().padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AsyncImage(model = stream.streamIcon, contentDescription = null, modifier = Modifier.size(30.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("${stream.num} ${stream.name}", color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             }
                         }
-                        SectionTab.VOD -> {
-                            val filtered = vodStreams.filter { q.isEmpty() || it.name.lowercase().contains(q) }
-                            items(filtered, key = { it.streamId }) { vod ->
-                                FocusRow(
-                                    title = vod.name,
-                                    selected = selectedVodTitle == vod.name,
-                                    onClick = {
-                                        selectedVodTitle = vod.name
-                                        selectedVodUrl = api?.buildVodStreamUrl(vod.streamId, vod.containerExtension).orEmpty()
-                                        isFullScreen = true
-                                    }
-                                )
-                            }
+                        SectionTab.VOD -> items(vodStreams.filter { q.isEmpty() || it.name.lowercase().contains(q) }, key = { it.streamId }) { vod ->
+                            FocusRow(title = vod.name, selected = selectedVodTitle == vod.name, onClick = {
+                                selectedVodTitle = vod.name
+                                selectedVodUrl = api?.buildVodStreamUrl(vod.streamId, vod.containerExtension).orEmpty()
+                                isFullScreen = true
+                            })
                         }
-                        SectionTab.SERIES -> {
-                            val filtered = seriesList.filter { q.isEmpty() || it.name.lowercase().contains(q) }
-                            items(filtered, key = { it.seriesId }) { item ->
-                                FocusRow(
-                                    title = item.name,
-                                    selected = activeSeriesTitle == item.name,
-                                    onClick = {
-                                        val currentApi = api ?: return@FocusRow
-                                        scope.launch {
-                                            statusMessage = "Bölümler yükleniyor..."
-                                            runCatching {
-                                                val info = currentApi.getSeriesInfo(item.seriesId)
-                                                episodesBySeason.clear()
-                                                info.episodes.orEmpty().forEach { (k, list) ->
-                                                    val seasonNum = k.toIntOrNull() ?: 1
-                                                    episodesBySeason[seasonNum] = list
-                                                }
-                                                selectedSeason = episodesBySeason.keys.minOrNull() ?: 1
-                                                activeSeriesTitle = item.name
-                                                statusMessage = null
-                                            }.onFailure {
-                                                statusMessage = "Dizi detayı alınamadı: ${it.message}"
-                                            }
-                                        }
+                        SectionTab.SERIES -> items(seriesList.filter { q.isEmpty() || it.name.lowercase().contains(q) }, key = { it.seriesId }) { item ->
+                            FocusRow(title = item.name, selected = activeSeriesTitle == item.name, onClick = {
+                                val currentApi = api ?: return@FocusRow
+                                scope.launch {
+                                    runCatching {
+                                        val info = currentApi.getSeriesInfo(item.seriesId)
+                                        episodesBySeason.clear()
+                                        info.episodes.orEmpty().forEach { (k, list) -> episodesBySeason[k.toIntOrNull() ?: 1] = list }
+                                        selectedSeason = episodesBySeason.keys.minOrNull() ?: 1
+                                        activeSeriesTitle = item.name
                                     }
-                                )
-                            }
+                                }
+                            })
                         }
                     }
                 }
 
                 Column(
-                    modifier = Modifier
-                        .weight(0.40f)
-                        .fillMaxHeight()
-                        .background(Color(0xFF121B2B), RoundedCornerShape(8.dp))
-                        .border(1.dp, Color(0xFF263248), RoundedCornerShape(8.dp))
-                        .padding(8.dp),
+                    modifier = Modifier.weight(0.40f).fillMaxHeight().background(Color(0xFF121B2B), RoundedCornerShape(8.dp)).border(1.dp, Color(0xFF263248), RoundedCornerShape(8.dp)).padding(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .background(Color.Black, RoundedCornerShape(6.dp))
-                            .clickable {
-                                if (activePlayUrl.isNotEmpty()) isFullScreen = true
-                            },
+                        modifier = Modifier.fillMaxWidth().weight(1f).background(Color.Black, RoundedCornerShape(6.dp)).clickable { if (activePlayUrl.isNotEmpty()) isFullScreen = true },
                         contentAlignment = Alignment.Center
                     ) {
                         if (activePlayUrl.isNotEmpty()) {
-                            VideoPlayer(
-                                streamUrl = activePlayUrl,
-                                title = activePlayTitle,
-                                epgSubtitle = epgSubtitle,
-                                channelNumber = activeChannelNum,
-                                isLiveStream = isLiveTab,
-                                showOsdInitially = false
-                            )
+                            VideoPlayer(streamUrl = activePlayUrl, title = activePlayTitle, epgSubtitle = epgSubtitle, channelNumber = activeChannelNum, isLiveStream = isLiveTab, showOsdInitially = false)
                         } else {
-                            Text(
-                                text = "Önizleme için yayın seçin\n(Tekrar OK ile tam ekran)",
-                                color = Color.Gray,
-                                fontSize = 14.sp
-                            )
+                            Text("Önizleme için yayın seçin", color = Color.Gray, fontSize = 14.sp)
                         }
                     }
-
                     if (activePlayTitle.isNotBlank()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = activeChannelNum?.let { "#$it  $activePlayTitle" } ?: activePlayTitle,
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (activePlayUrl.isNotEmpty()) {
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Tam Ekran",
-                                    color = Color(0xFF00E5FF),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .background(Color(0xFF162236), RoundedCornerShape(6.dp))
-                                        .border(1.dp, Color(0xFF263248), RoundedCornerShape(6.dp))
-                                        .clickable { isFullScreen = true }
-                                        .focusable()
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    }
-                    if (epgSubtitle.isNotBlank()) {
-                        Text(
-                            text = epgSubtitle,
-                            color = Color(0xFFFFD54F),
-                            fontSize = 12.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Text(activeChannelNum?.let { "#$it  $activePlayTitle" } ?: activePlayTitle, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -1135,82 +738,29 @@ fun MainScreen(
         val currentSeriesTitle = activeSeriesTitle
         val seasonsList: List<Int> = episodesBySeason.keys.sorted()
         val seasonEpisodes: List<EpisodeItem> = episodesBySeason[selectedSeason].orEmpty()
-
         if (currentSeriesTitle != null && seasonsList.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xCC000000))
-                    .clickable { activeSeriesTitle = null },
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    modifier = Modifier
-                        .width(560.dp)
-                        .height(440.dp)
-                        .background(Color(0xFF101828), RoundedCornerShape(10.dp))
-                        .border(1.dp, Color(0xFF00E5FF), RoundedCornerShape(10.dp))
-                        .clickable(enabled = false) {}
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = currentSeriesTitle,
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "KAPAT",
-                            color = Color(0xFF00E5FF),
-                            modifier = Modifier
-                                .clickable { activeSeriesTitle = null }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
+            Box(modifier = Modifier.fillMaxSize().background(Color(0xCC000000)).clickable { activeSeriesTitle = null }, contentAlignment = Alignment.Center) {
+                Column(modifier = Modifier.width(560.dp).height(440.dp).background(Color(0xFF101828), RoundedCornerShape(10.dp)).border(1.dp, Color(0xFF00E5FF), RoundedCornerShape(10.dp)).clickable(enabled = false) {}.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(currentSeriesTitle, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("KAPAT", color = Color(0xFF00E5FF), modifier = Modifier.clickable { activeSeriesTitle = null })
                     }
-
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(seasonsList) { seasonNum: Int ->
-                            val isSelected = seasonNum == selectedSeason
-                            Box(
-                                modifier = Modifier
-                                    .background(
-                                        if (isSelected) Color(0xFF1E3A5F) else Color(0xFF1A2436),
-                                        RoundedCornerShape(6.dp)
-                                    )
-                                    .clickable { selectedSeason = seasonNum }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Text("Sezon $seasonNum", color = Color.White, fontSize = 13.sp)
+                        items(seasonsList) { s ->
+                            Box(modifier = Modifier.background(if (s == selectedSeason) Color(0xFF1E3A5F) else Color(0xFF1A2436), RoundedCornerShape(6.dp)).clickable { selectedSeason = s }.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                                Text("Sezon $s", color = Color.White, fontSize = 13.sp)
                             }
                         }
                     }
-
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        items(seasonEpisodes, key = { ep: EpisodeItem -> ep.id }) { ep: EpisodeItem ->
-                            val episodeIdInt = ep.id.toIntOrNull() ?: 0
-                            FocusRow(
-                                title = "Bölüm ${ep.episodeNum}: ${ep.title.ifBlank { "Bölüm ${ep.episodeNum}" }}",
-                                selected = false,
-                                onClick = {
-                                    val currentApi = api ?: return@FocusRow
-                                    selectedEpisodeTitle = "$currentSeriesTitle - S${selectedSeason}E${ep.episodeNum}"
-                                    selectedEpisodeUrl = currentApi.buildSeriesStreamUrl(episodeIdInt, ep.containerExtension)
-                                    activeSeriesTitle = null
-                                    isFullScreen = true
-                                }
-                            )
+                    LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(seasonEpisodes, key = { it.id }) { ep ->
+                            FocusRow(title = "Bölüm ${ep.episodeNum}: ${ep.title.ifBlank { "Bölüm ${ep.episodeNum}" }}", selected = false, onClick = {
+                                val currentApi = api ?: return@FocusRow
+                                selectedEpisodeTitle = "$currentSeriesTitle - S${selectedSeason}E${ep.episodeNum}"
+                                selectedEpisodeUrl = currentApi.buildSeriesStreamUrl(ep.id.toIntOrNull() ?: 0, ep.containerExtension)
+                                activeSeriesTitle = null
+                                isFullScreen = true
+                            })
                         }
                     }
                 }
@@ -1220,71 +770,14 @@ fun MainScreen(
 }
 
 @Composable
-private fun EmptyFilterNotice(
-    hasQuery: Boolean,
-    onClear: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            text = if (hasQuery) "Aramaya uygun yayın bulunamadı." else "Bu kategoride yayın yok.",
-            color = Color(0xFFB0BEC5),
-            fontSize = 13.sp
-        )
-        if (hasQuery) {
-            Text(
-                text = "Aramayı Temizle",
-                color = Color(0xFF00E5FF),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .background(Color(0xFF162236), RoundedCornerShape(6.dp))
-                    .clickable(onClick = onClear)
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun FocusRow(
-    title: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
+private fun FocusRow(title: String, selected: Boolean, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .onFocusChanged { focused = it.isFocused }
-            .border(
-                width = if (focused) 2.dp else 0.dp,
-                color = if (focused) Color(0xFF00E5FF) else Color.Transparent,
-                shape = RoundedCornerShape(6.dp)
-            )
-            .background(
-                color = when {
-                    focused -> Color(0xFF1E3A5F)
-                    selected -> Color(0xFF1A2942)
-                    else -> Color.Transparent
-                },
-                shape = RoundedCornerShape(6.dp)
-            )
-            .clickable(onClick = onClick)
-            .focusable()
-            .padding(horizontal = 12.dp, vertical = 11.dp)
+        modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
+            .border(if (focused) 2.dp else 0.dp, if (focused) Color(0xFF00E5FF) else Color.Transparent, RoundedCornerShape(6.dp))
+            .background(when { focused -> Color(0xFF1E3A5F); selected -> Color(0xFF1A2942); else -> Color.Transparent }, RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick).focusable().padding(horizontal = 12.dp, vertical = 11.dp)
     ) {
-        Text(
-            text = title,
-            color = if (focused || selected) Color.White else Color(0xFFB0BEC5),
-            fontSize = 14.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Text(title, color = if (focused || selected) Color.White else Color(0xFFB0BEC5), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
