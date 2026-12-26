@@ -18,6 +18,7 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
+          cache: 'gradle'
 
       - name: Ensure AndroidX properties
         run: |
@@ -26,10 +27,11 @@ jobs:
           grep -q '^android\.nonTransitiveRClass=' gradle.properties || echo 'android.nonTransitiveRClass=true' >> gradle.properties
           grep -q '^org\.gradle\.jvmargs=' gradle.properties || echo 'org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8' >> gradle.properties
 
-      - name: Ensure Gradle wrapper
+      - name: Ensure Gradle wrapper executable
         run: |
           if [ ! -f ./gradlew ]; then
-            gradle wrapper --gradle-version 8.9 --distribution-type all
+            echo "ERROR: ./gradlew missing; commit gradle wrapper files to repository."
+            exit 1
           fi
           chmod +x ./gradlew
 
