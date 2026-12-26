@@ -126,9 +126,10 @@ fun MainScreen(
     var selectedLiveStream by remember { mutableStateOf<LiveStream?>(null) }
     var currentEpg by remember { mutableStateOf<List<EpgListing>>(emptyList()) }
 
-    var m3uEntries by remember { mutableStateOf<List<M3uEntry>>(prefs.getM3uCache()) }
+    val cachedM3u = remember { prefs.getM3uCache() }
+    var m3uEntries by remember { mutableStateOf<List<M3uEntry>>(cachedM3u) }
     var selectedM3uGroup by remember { mutableStateOf("Tümü") }
-    var selectedM3uEntry by remember { mutableStateOf<M3uEntry?>(prefs.getM3uCache().firstOrNull()) }
+    var selectedM3uEntry by remember { mutableStateOf<M3uEntry?>(cachedM3u.firstOrNull()) }
 
     var vodCategories by remember { mutableStateOf<List<VodCategory>>(emptyList()) }
     var vodStreams by remember { mutableStateOf<List<VodStream>>(emptyList()) }
@@ -177,8 +178,8 @@ fun MainScreen(
                 m3uEntries = parsed
                 prefs.saveM3uCache(parsed)
                 selectedM3uGroup = "Tümü"
-                val savedUrl = prefs.getPlaybackPosition("m3u_last_url")
-                selectedM3uEntry = parsed.firstOrNull { it.url.hashCode().toLong() == savedUrl }
+                val savedHash = prefs.getPlaybackPosition("m3u_last_url")
+                selectedM3uEntry = parsed.firstOrNull { it.url.hashCode().toLong() == savedHash }
                     ?: parsed.firstOrNull()
                 statusMessage = if (parsed.isEmpty()) "M3U içinde yayın bulunamadı." else null
             }.onFailure { err ->
@@ -492,8 +493,9 @@ fun MainScreen(
             selectedM3uEntry = list[(idx + delta + list.size) % list.size]
             return
         }
-        if (liveStreams.isEmpty() || selectedLiveStream == null) return
-        val idx = liveStreams.indexOfFirst { it.streamId == selectedLiveStream!!.streamId }
+        val currentLive = selectedLiveStream ?: return
+        if (liveStreams.isEmpty()) return
+        val idx = liveStreams.indexOfFirst { it.streamId == currentLive.streamId }
         if (idx == -1) return
         selectedLiveStream = liveStreams[(idx + delta + liveStreams.size) % liveStreams.size]
     }
