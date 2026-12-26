@@ -25,7 +25,6 @@ jobs:
           grep -q '^android\.useAndroidX=' gradle.properties || echo 'android.useAndroidX=true' >> gradle.properties
           grep -q '^android\.nonTransitiveRClass=' gradle.properties || echo 'android.nonTransitiveRClass=true' >> gradle.properties
           grep -q '^org\.gradle\.jvmargs=' gradle.properties || echo 'org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8' >> gradle.properties
-          cat gradle.properties
 
       - name: Ensure Gradle wrapper
         run: |
@@ -33,6 +32,9 @@ jobs:
             gradle wrapper --gradle-version 8.9 --distribution-type all
           fi
           chmod +x ./gradlew
+
+      - name: Print MainScreen 1005-1015
+        run: nl -ba app/src/main/java/com/st/player/ui/MainScreen.kt | sed -n '1005,1015p' || true
 
       - name: Build Debug APK
         run: ./gradlew clean assembleDebug
