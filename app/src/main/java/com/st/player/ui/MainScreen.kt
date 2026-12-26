@@ -60,6 +60,7 @@ import com.st.player.model.XtreamCredentials
 import com.st.player.network.M3uEntry
 import com.st.player.network.M3uParser
 import com.st.player.network.XtreamApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class SectionTab(val label: String) {
@@ -183,7 +184,8 @@ fun MainScreen(
             val cached = prefs.getM3uCache()
             if (cached.isNotEmpty()) {
                 m3uEntries = cached
-                selectedM3uEntry = cached.firstOrNull()
+                val lastUrl = prefs.getLastM3uUrl()
+                selectedM3uEntry = cached.firstOrNull { it.url == lastUrl } ?: cached.firstOrNull()
                 statusMessage = "Önbellekten M3U yüklendi (${cached.size} kanal)."
             } else {
                 statusMessage = "M3U URL boş."
@@ -198,15 +200,18 @@ fun MainScreen(
                 m3uEntries = parsed
                 prefs.saveM3uCache(parsed)
                 selectedM3uGroup = "Tümü"
-                val savedHash = prefs.getPlaybackPosition("m3u_last_url")
-                selectedM3uEntry = parsed.firstOrNull { it.url.hashCode().toLong() == savedHash }
+                val lastUrl = prefs.getLastM3uUrl()
+                selectedM3uEntry = parsed.firstOrNull { it.url == lastUrl }
                     ?: parsed.firstOrNull()
                 statusMessage = if (parsed.isEmpty()) "M3U içinde yayın bulunamadı." else null
             }.onFailure { err ->
                 val cached = prefs.getM3uCache()
                 if (cached.isNotEmpty()) {
                     m3uEntries = cached
-                    if (selectedM3uEntry == null) selectedM3uEntry = cached.firstOrNull()
+                    if (selectedM3uEntry == null) {
+                        val lastUrl = prefs.getLastM3uUrl()
+                        selectedM3uEntry = cached.firstOrNull { it.url == lastUrl } ?: cached.firstOrNull()
+                    }
                     statusMessage = "Ağ hatası (${err.message}); önbellek gösteriliyor."
                 } else {
                     statusMessage = "M3U hatası: ${err.message ?: "Bilinmeyen hata"}"
@@ -293,12 +298,15 @@ fun MainScreen(
             currentEpg = cached
         }
         if (api != null) {
-            val fetched = runCatching { api.getShortEpg(streamId, limit = 2) }.getOrDefault(emptyList())
-            if (fetched.isNotEmpty()) {
-                epgCache.put(streamId, fetched)
-                currentEpg = fetched
-            } else if (cached.isEmpty()) {
-                currentEpg = emptyList()
+            while (true) {
+                val fetched = runCatching { api.getShortEpg(streamId, limit = 2) }.getOrDefault(emptyList())
+                if (fetched.isNotEmpty()) {
+                    epgCache.put(streamId, fetched)
+                    currentEpg = fetched
+                } else if (cached.isEmpty()) {
+                    currentEpg = emptyList()
+                }
+                delay(5 * 60 * 1000L)
             }
         }
     }
@@ -306,7 +314,7 @@ fun MainScreen(
     LaunchedEffect(selectedM3uEntry?.url) {
         val entryUrl = selectedM3uEntry?.url
         if (!entryUrl.isNullOrBlank()) {
-            prefs.savePlaybackPosition("m3u_last_url", entryUrl.hashCode().toLong())
+            prefs.saveLastM3uUrl(entryUrl)
         }
     }
 
@@ -354,7 +362,8 @@ fun MainScreen(
                                         val cached = prefs.getM3uCache()
                                         if (cached.isNotEmpty()) {
                                             m3uEntries = cached
-                                            selectedM3uEntry = cached.firstOrNull()
+                                            val lastUrl = prefs.getLastM3uUrl()
+                                            selectedM3uEntry = cached.firstOrNull { it.url == lastUrl } ?: cached.firstOrNull()
                                         }
                                     }
                                     showLogin = false
@@ -1036,14 +1045,36 @@ fun MainScreen(
                     }
 
                     if (activePlayTitle.isNotBlank()) {
-                        Text(
-                            text = activeChannelNum?.let { "#$it  $activePlayTitle" } ?: activePlayTitle,
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = activeChannelNum?.let { "#$it  $activePlayTitle" } ?: activePlayTitle,
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (activePlayUrl.isNotEmpty()) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Tam Ekran",
+                                    color = Color(0xFF00E5FF),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .background(Color(0xFF162236), RoundedCornerShape(6.dp))
+                                        .border(1.dp, Color(0xFF263248), RoundedCornerShape(6.dp))
+                                        .clickable { isFullScreen = true }
+                                        .focusable()
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
                     }
                     if (epgSubtitle.isNotBlank()) {
                         Text(
