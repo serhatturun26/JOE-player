@@ -33,14 +33,15 @@ jobs:
           fi
           chmod +x ./gradlew
 
-      - name: Inspect MainScreen line 1009
+      - name: Verify MainScreen and inspect line 1009
         run: |
-          FILE="app/src/main/java/com/st/player/ui/MainScreen.kt"
-          echo "=== HEAD / WC ==="
-          git rev-parse --short HEAD
-          wc -l "$FILE"
-          echo "=== LINES 1004-1014 ==="
-          nl -ba "$FILE" | sed -n '1004,1014p'
+          python3 - <<'EOF'
+          p = "app/src/main/java/com/st/player/ui/MainScreen.kt"
+          lines = open(p, encoding="utf-8", errors="replace").read().splitlines()
+          print("LINE_COUNT:", len(lines))
+          if len(lines) >= 1009:
+              print("1009:", lines[1008])
+          EOF
 
       - name: Build Debug APK
         run: ./gradlew clean assembleDebug --console=plain
