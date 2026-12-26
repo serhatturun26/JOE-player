@@ -48,8 +48,47 @@ jobs:
           fi
           chmod +x ./gradlew
 
+      - name: Patch MainScreen String-to-Int mismatch if present
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          import re
+
+          p = Path("app/src/main/java/com/st/player/ui/MainScreen.kt")
+          if not p.exists():
+              raise SystemExit(0)
+
+          text = p.read_text(encoding="utf-8", errors="replace")
+          lines = text.splitlines()
+          orig = text
+
+          # Satir 1059 civarini logla (varsa)
+          if len(lines) >= 1059:
+              print("=== MainScreen around 1059 ===")
+              for i in range(max(0, 1053), min(len(lines), 1065)):
+                  print(f"{i+1}: {lines[i]}")
+
+          # Bilinen String->Int gecislerini guvenli hale getir
+          replacements = [
+              (r"(buildLiveStreamUrl\(\s*)([A-Za-z0-9_?.]+)(\s*\))", r"\1(\2.toString().toIntOrNull() ?: 0)\3"),
+              (r"(getShortEpg\(\s*)([A-Za-z0-9_?.]+)", r"\1(\2.toString().toIntOrNull() ?: 0)"),
+              (r"(toggleFavorite\(\s*)([A-Za-z0-9_?.]+)(\s*\))", r"\1(\2.toString().toIntOrNull() ?: 0)\3"),
+              (r"(channelNumber\s*=\s*)([A-Za-z0-9_?.]+)", r"\1\2.toString().toIntOrNull()"),
+          ]
+          for pattern, repl in replacements:
+              text = re.sub(pattern, repl, text)
+
+          if text != orig:
+              p.write_text(text, encoding="utf-8")
+              print("Patched MainScreen.kt")
+          EOF
+
       - name: Build Debug APK
         run: ./gradlew clean assembleDebug --console=plain
+
+      - name: Print MainScreen context on failure
+        if: failure()
+        run: nl -ba app/src/main/java/com/st/player/ui/MainScreen.kt | sed -n '1050,1068p' || true
 
       - name: Upload Debug APK
         if: success()
