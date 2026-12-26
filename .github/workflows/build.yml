@@ -19,11 +19,13 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Inspect MainScreen around line 1009
-        run: nl -ba app/src/main/java/com/st/player/ui/MainScreen.kt | sed -n '1000,1018p'
-
-      - name: Set up Gradle wrapper
-        run: gradle wrapper --gradle-version 8.9
+      - name: Ensure AndroidX properties
+        run: |
+          touch gradle.properties
+          grep -q '^android\.useAndroidX=' gradle.properties || echo 'android.useAndroidX=true' >> gradle.properties
+          grep -q '^android\.nonTransitiveRClass=' gradle.properties || echo 'android.nonTransitiveRClass=true' >> gradle.properties
+          grep -q '^org\.gradle\.jvmargs=' gradle.properties || echo 'org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8' >> gradle.properties
+          cat gradle.properties
 
       - name: Make gradlew executable
         run: chmod +x ./gradlew
