@@ -2,10 +2,8 @@ package com.st.player.network
 
 import com.google.gson.Gson
 import com.st.player.model.XtreamCredentials
-import java.io.BufferedInputStream
-import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
-import java.io.InputStreamReader
+import java.io.InputStream
 import java.io.OutputStreamWriter
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -52,7 +50,7 @@ class LanPlaylistServer(
     fun start(): String? {
         if (running.get()) return shareUrl
         return runCatching {
-            val socket = ServerSocket(port)
+            val socket = ServerSocket(port).apply { reuseAddress = true }
             serverSocket = socket
             running.set(true)
             executor.execute {
@@ -73,31 +71,27 @@ class LanPlaylistServer(
 
     private fun handleClient(client: Socket) {
         client.use { sock ->
-            val rawIn = BufferedInputStream(sock.getInputStream())
-            val headerReader = BufferedReader(InputStreamReader(rawIn, Charsets.UTF_8))
-            val requestLine = headerReader.readLine() ?: return
+            val input = sock.getInputStream()
+            val rawRequest = readHttpRequest(input) ?: return
+            val headerEnd = rawRequest.indexOf("\r\n\r\n")
+            val headerPart = if (headerEnd >= 0) rawRequest.substring(0, headerEnd) else rawRequest
+            val bodyPart = if (headerEnd >= 0) rawRequest.substring(headerEnd + 4) else ""
 
-            var contentLength = 0
-            var contentTypeHeader = ""
-            while (true) {
-                val line = headerReader.readLine() ?: break
-                if (line.isEmpty()) break
-                val lower = line.lowercase()
-                if (lower.startsWith("content-length:")) {
-                    contentLength = line.substringAfter(":").trim().toIntOrNull() ?: 0
-                } else if (lower.startsWith("content-type:")) {
-                    contentTypeHeader = line.substringAfter(":").trim().lowercase()
-                }
-            }
-
+            val lines = headerPart.split("\r\n")
+            val requestLine = lines.firstOrNull().orEmpty()
             val parts = requestLine.split(" ")
             val method = parts.getOrElse(0) { "GET" }
             val path = parts.getOrElse(1) { "/" }
 
+            val contentTypeHeader = lines
+                .firstOrNull { it.lowercase().startsWith("content-type:") }
+                ?.substringAfter(":")
+                ?.trim()
+                ?.lowercase()
+                .orEmpty()
+
             if (method.equals("POST", ignoreCase = true) && path.startsWith("/api/push")) {
-                val bodyBytes = readBodyBytes(rawIn, contentLength)
-                val bodyText = String(bodyBytes, Charsets.UTF_8)
-                val parsed = parseIncomingPayload(bodyText, contentTypeHeader)
+                val parsed = parseIncomingPayload(bodyPart, contentTypeHeader)
                 if (parsed != null) {
                     lastReceived.set(parsed)
                     onPayloadReceived?.invoke(parsed)
@@ -105,14 +99,14 @@ class LanPlaylistServer(
                         sock = sock,
                         status = "200 OK",
                         contentType = "application/json; charset=utf-8",
-                        body = """{"ok":true,"message":"TV'ye gönderildi"}"""
+                        body = """{"ok":true,"message":"TV'ye gönderildi."}"""
                     )
                 } else {
                     writeResponse(
                         sock = sock,
                         status = "400 Bad Request",
                         contentType = "application/json; charset=utf-8",
-                        body = """{"ok":false,"message":"Geçersiz veri"}"""
+                        body = """{"ok":false,"message":"Sunucu/kullanıcı veya M3U URL eksik."}"""
                     )
                 }
                 return
@@ -139,28 +133,52 @@ class LanPlaylistServer(
         }
     }
 
-    private fun readBodyBytes(input: BufferedInputStream, length: Int): ByteArray {
-        if (length <= 0) return ByteArray(0)
-        val out = ByteArrayOutputStream(length)
-        val buf = ByteArray(1024)
-        var remaining = length
-        while (remaining > 0) {
-            val read = input.read(buf, 0, minOf(buf.size, remaining))
+    private fun readHttpRequest(input: InputStream): String? {
+        val buffer = ByteArrayOutputStream()
+        val chunk = ByteArray(1024)
+        var headerEndIdx = -1
+        var expectedContentLength = 0
+
+        while (true) {
+            val read = runCatching { input.read(chunk) }.getOrDefault(-1)
             if (read <= 0) break
-            out.write(buf, 0, read)
-            remaining -= read
+            buffer.write(chunk, 0, read)
+            val currentBytes = buffer.toByteArray()
+            val asString = String(currentBytes, Charsets.ISO_8859_1)
+
+            if (headerEndIdx < 0) {
+                headerEndIdx = asString.indexOf("\r\n\r\n")
+                if (headerEndIdx >= 0) {
+                    val headers = asString.substring(0, headerEndIdx)
+                    val lenLine = headers.split("\r\n")
+                        .firstOrNull { it.lowercase().startsWith("content-length:") }
+                    expectedContentLength = lenLine?.substringAfter(":")?.trim()?.toIntOrNull() ?: 0
+                }
+            }
+
+            if (headerEndIdx >= 0) {
+                val bodyStart = headerEndIdx + 4
+                val receivedBodyLen = currentBytes.size - bodyStart
+                if (receivedBodyLen >= expectedContentLength) {
+                    break
+                }
+            }
         }
-        return out.toByteArray()
+
+        val total = buffer.toByteArray()
+        if (total.isEmpty()) return null
+        return String(total, Charsets.UTF_8)
     }
 
     private fun parseIncomingPayload(body: String, contentType: String): SharePayload? {
-        if (body.isBlank()) return null
-        if (contentType.contains("application/json") || body.trimStart().startsWith("{")) {
-            val p = runCatching { gson.fromJson(body, SharePayload::class.java) }.getOrNull() ?: return null
+        val trimmed = body.trim()
+        if (trimmed.isEmpty()) return null
+        if (contentType.contains("application/json") || trimmed.startsWith("{")) {
+            val p = runCatching { gson.fromJson(trimmed, SharePayload::class.java) }.getOrNull() ?: return null
             return normalizePayload(p)
         }
         val map = mutableMapOf<String, String>()
-        body.split("&").forEach { pair ->
+        trimmed.split("&").forEach { pair ->
             val idx = pair.indexOf('=')
             if (idx > 0) {
                 val k = URLDecoder.decode(pair.substring(0, idx), "UTF-8")
@@ -189,7 +207,12 @@ class LanPlaylistServer(
         val user = p.username.trim()
         val pass = p.password.trim()
         val m3u = p.m3uUrl.trim()
-        val type = if (p.type == "xtream" || (server.isNotEmpty() && user.isNotEmpty())) "xtream" else "m3u"
+        val type = when {
+            p.type.equals("xtream", ignoreCase = true) -> "xtream"
+            p.type.equals("m3u", ignoreCase = true) -> "m3u"
+            server.isNotEmpty() && user.isNotEmpty() -> "xtream"
+            else -> "m3u"
+        }
         if (type == "xtream" && (server.isEmpty() || user.isEmpty())) return null
         if (type == "m3u" && m3u.isEmpty()) return null
         return SharePayload(
