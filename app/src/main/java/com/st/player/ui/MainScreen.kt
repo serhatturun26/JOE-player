@@ -1,6 +1,7 @@
 package com.st.player.ui
 
 import android.util.Base64
+import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,6 +45,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,6 +100,7 @@ fun MainScreen(
 ) {
     val scope = rememberCoroutineScope()
     val epgCache = remember { EpgCacheHelper() }
+    val categoryListFocus = remember { FocusRequester() }
     val channelListFocus = remember { FocusRequester() }
     val fullScreenBackFocus = remember { FocusRequester() }
     val channelListState = rememberLazyListState()
@@ -295,6 +298,9 @@ fun MainScreen(
             }
         } else if (api != null) {
             loadTabData(api, activeTab)
+        }
+        if (!showLogin && !isFullScreen) {
+            runCatching { channelListFocus.requestFocus() }
         }
     }
 
@@ -780,6 +786,14 @@ fun MainScreen(
                     modifier = Modifier
                         .weight(0.24f)
                         .fillMaxHeight()
+                        .focusRequester(categoryListFocus)
+                        .onKeyEvent { event ->
+                            val native = event.nativeKeyEvent
+                            if (native.action == KeyEvent.ACTION_DOWN && native.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                                runCatching { channelListFocus.requestFocus() }
+                                true
+                            } else false
+                        }
                         .background(Color(0xFF121B2B), RoundedCornerShape(8.dp))
                         .padding(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -853,6 +867,13 @@ fun MainScreen(
                         .weight(0.36f)
                         .fillMaxHeight()
                         .focusRequester(channelListFocus)
+                        .onKeyEvent { event ->
+                            val native = event.nativeKeyEvent
+                            if (native.action == KeyEvent.ACTION_DOWN && native.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                                runCatching { categoryListFocus.requestFocus() }
+                                true
+                            } else false
+                        }
                         .background(Color(0xFF121B2B), RoundedCornerShape(8.dp))
                         .padding(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
