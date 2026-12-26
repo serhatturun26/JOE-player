@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,8 +53,21 @@ import kotlinx.coroutines.delay
 
 private data class TrackOption(
     val label: String,
+    val language: String?,
     val override: TrackSelectionOverride?
 )
+
+private fun mapPlaybackError(error: PlaybackException): String = when (error.errorCode) {
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Ağ bağlantısı zaman aşımına uğradı"
+    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+    PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE -> "Sunucu yayını reddetti veya yanıt geçersiz"
+    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+    PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED -> "Yayın formatı okunamadı"
+    PlaybackException.ERROR_CODE_DECODING_FAILED,
+    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED -> "Video/Ses çözücü başlatılamadı"
+    else -> error.errorCodeName
+}
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -77,16 +91,20 @@ fun VideoPlayer(
     val currentOnSavePosition by rememberUpdatedState(onSavePosition)
     val currentIsLiveStream by rememberUpdatedState(isLiveStream)
 
-    var showOsd by remember(streamUrl, title, showOsdInitially) { mutableStateOf(showOsdInitially && title.isNotEmpty()) }
+    var showOsd by remember(streamUrl, title, showOsdInitially) {
+        mutableStateOf(showOsdInitially && title.isNotEmpty())
+    }
     var playbackError by remember(streamUrl) { mutableStateOf<String?>(null) }
     var autoRetryCount by remember(streamUrl) { mutableIntStateOf(0) }
     var retryNonce by remember(streamUrl) { mutableIntStateOf(0) }
-    var resizeModeIndex by remember { mutableIntStateOf(0) }
+    var isRetrying by remember(streamUrl) { mutableStateOf(false) }
+    var resizeModeIndex by rememberSaveable { mutableIntStateOf(0) }
 
     var digitBuffer by remember { mutableStateOf("") }
     var audioOptions by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     var audioIndex by remember { mutableIntStateOf(0) }
-    var subtitlesEnabled by remember { mutableStateOf(true) }
+    var preferredAudioLang by rememberSaveable { mutableStateOf<String?>(null) }
+    var subtitlesEnabled by rememberSaveable { mutableStateOf(true) }
 
     val sleepMinutesOptions = remember { listOf(0, 15, 30, 60, 90) }
     var sleepOptionIndex by remember { mutableIntStateOf(0) }
@@ -106,38 +124,69 @@ fun VideoPlayer(
         }
     }
 
+    fun applyAudioSelection(option: TrackOption, index: Int) {
+        audioIndex = index
+        preferredAudioLang = option.language
+        val builder = exoPlayer.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+        if (option.override != null) {
+            builder.addOverride(option.override)
+        }
+        exoPlayer.trackSelectionParameters = builder.build()
+    }
+
     fun rebuildAudioOptions(tracks: Tracks) {
-        val list = mutableListOf(TrackOption("Otomatik", null))
+        val list = mutableListOf(TrackOption("Otomatik", null, null))
         var idx = 1
+        var matchedIndex = 0
         tracks.groups.forEach { group ->
             if (group.type == C.TRACK_TYPE_AUDIO && group.isSupported) {
                 for (i in 0 until group.length) {
                     val fmt = group.getTrackFormat(i)
-                    val lang = fmt.language ?: "Ses $idx"
-                    val label = fmt.label?.takeIf { it.isNotBlank() }?.let { "$lang ($it)" } ?: lang
-                    list.add(TrackOption(label, TrackSelectionOverride(group.mediaTrackGroup, i)))
+                    val lang = fmt.language?.takeIf { it.isNotBlank() }
+                    val label = fmt.label?.takeIf { it.isNotBlank() }?.let {
+                        "${lang ?: "Ses $idx"} ($it)"
+                    } ?: (lang ?: "Ses $idx")
+                    val option = TrackOption(label, lang, TrackSelectionOverride(group.mediaTrackGroup, i))
+                    list.add(option)
+                    if (matchedIndex == 0 && preferredAudioLang != null && lang.equals(preferredAudioLang, ignoreCase = true)) {
+                        matchedIndex = idx
+                    }
                     idx++
                 }
             }
         }
         audioOptions = list
-        audioIndex = 0
+        if (matchedIndex > 0) {
+            applyAudioSelection(list[matchedIndex], matchedIndex)
+        } else {
+            audioIndex = 0
+        }
     }
 
     DisposableEffect(exoPlayer, streamUrl) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                playbackError = error.errorCodeName
+                playbackError = mapPlaybackError(error)
                 if (currentIsLiveStream && autoRetryCount < 3) {
-                    autoRetryCount++
-                    retryNonce++
+                    isRetrying = true
+                } else {
+                    isRetrying = false
                 }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) {
-                    playbackError = null
-                    autoRetryCount = 0
+                when (playbackState) {
+                    Player.STATE_READY -> {
+                        playbackError = null
+                        isRetrying = false
+                        autoRetryCount = 0
+                    }
+                    Player.STATE_ENDED -> {
+                        if (!currentIsLiveStream) {
+                            currentOnSavePosition(0L)
+                        }
+                    }
                 }
             }
 
@@ -161,11 +210,24 @@ fun VideoPlayer(
         }
     }
 
+    LaunchedEffect(isRetrying, streamUrl) {
+        if (isRetrying && currentIsLiveStream && autoRetryCount < 3) {
+            val backoffMs = listOf(1_500L, 3_000L, 6_000L).getOrElse(autoRetryCount) { 6_000L }
+            delay(backoffMs)
+            autoRetryCount++
+            retryNonce++
+        }
+    }
+
     LaunchedEffect(streamUrl, retryNonce) {
         if (streamUrl.isNotEmpty()) {
             playbackError = null
+            isRetrying = false
             audioIndex = 0
             exoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(streamUrl)))
+            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
+                .build()
             if (!isLiveStream && initialPositionMs > 10_000L && retryNonce == 0) {
                 exoPlayer.seekTo(initialPositionMs)
             }
@@ -220,14 +282,7 @@ fun VideoPlayer(
     fun cycleAudioTrack() {
         if (audioOptions.size <= 1) return
         val next = (audioIndex + 1) % audioOptions.size
-        audioIndex = next
-        val builder = exoPlayer.trackSelectionParameters.buildUpon()
-            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-        val override = audioOptions[next].override
-        if (override != null) {
-            builder.addOverride(override)
-        }
-        exoPlayer.trackSelectionParameters = builder.build()
+        applyAudioSelection(audioOptions[next], next)
     }
 
     fun toggleSubtitles() {
@@ -327,8 +382,12 @@ fun VideoPlayer(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "Yayın hatası: $playbackError",
-                    color = Color(0xFFFF6B6B),
+                    text = if (isRetrying) {
+                        "$playbackError • Yeniden deneniyor (${autoRetryCount + 1}/3)"
+                    } else {
+                        "Yayın hatası: $playbackError"
+                    },
+                    color = if (isRetrying) Color(0xFFFFD54F) else Color(0xFFFF6B6B),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -341,6 +400,7 @@ fun VideoPlayer(
                         .background(Color(0xFF00E5FF), RoundedCornerShape(6.dp))
                         .clickable {
                             autoRetryCount = 0
+                            isRetrying = false
                             retryNonce++
                         }
                         .padding(horizontal = 16.dp, vertical = 8.dp)
