@@ -118,7 +118,7 @@ fun MainScreen(
 
     var favorites by remember { mutableStateOf<Set<Int>>(prefs.getFavorites()) }
     var m3uFavorites by remember { mutableStateOf<Set<String>>(prefs.getM3uFavorites()) }
-    val lastStreamId = remember { prefs.getLastLiveStreamId() }
+    val lastStreamId: Int? = remember { prefs.getLastLiveStreamId() }
 
     var liveCategories by remember { mutableStateOf<List<LiveCategory>>(emptyList()) }
     var liveStreams by remember { mutableStateOf<List<LiveStream>>(emptyList()) }
@@ -259,7 +259,7 @@ fun MainScreen(
     }
 
     LaunchedEffect(api, selectedLiveStream?.streamId) {
-        val streamId = selectedLiveStream?.streamId
+        val streamId: Int? = selectedLiveStream?.streamId
         if (streamId != null) {
             prefs.saveLastLiveStreamId(streamId)
         }
