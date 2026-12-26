@@ -66,6 +66,7 @@ import com.st.player.model.XtreamCredentials
 import com.st.player.network.LanPlaylistServer
 import com.st.player.network.M3uEntry
 import com.st.player.network.M3uParser
+import com.st.player.network.SharePayload
 import com.st.player.network.XtreamApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -122,19 +123,6 @@ fun MainScreen(
     var lanImportUrl by remember { mutableStateOf("") }
     var showQrModal by remember { mutableStateOf(false) }
 
-    val lanServer = remember {
-        LanPlaylistServer(port = 8787) {
-            LanPlaylistServer.fromCredentials(
-                creds = credentials,
-                m3uUrl = m3uInput.ifBlank { prefs.getM3uUrl() }
-            )
-        }
-    }
-
-    DisposableEffect(lanServer) {
-        onDispose { lanServer.stop() }
-    }
-
     var activeTab by remember {
         mutableStateOf(
             if (initialCredentials == null && prefs.getM3uUrl().isNotBlank()) SectionTab.M3U
@@ -185,19 +173,6 @@ fun MainScreen(
 
     val api = remember(credentials) { credentials?.let { XtreamApi(it) } }
 
-    LaunchedEffect(isFullScreen) {
-        if (!isFullScreen && !showLogin) {
-            runCatching { channelListFocus.requestFocus() }
-        }
-    }
-
-    LaunchedEffect(api, showLogin) {
-        if (api != null && showLogin) {
-            runCatching { accountSummary = api.getAccountSummary() }
-                .onFailure { accountSummary = "Hesap bilgisi alınamadı: ${it.message}" }
-        }
-    }
-
     fun loadM3uPlaylist(url: String) {
         val cleanUrl = url.trim()
         if (cleanUrl.isBlank()) {
@@ -236,6 +211,69 @@ fun MainScreen(
                     statusMessage = "M3U hatası: ${err.message ?: "Bilinmeyen hata"}"
                 }
             }
+        }
+    }
+
+    fun applyIncomingPayload(payload: SharePayload, sourceLabel: String) {
+        if (payload.type == "xtream" && payload.serverUrl.isNotBlank()) {
+            val normalizedUrl = if (payload.serverUrl.startsWith("http")) payload.serverUrl else "http://${payload.serverUrl}"
+            val creds = XtreamCredentials(normalizedUrl.trimEnd('/'), payload.username.trim(), payload.password.trim())
+            prefs.saveCredentials(creds)
+            savedAccounts = prefs.getSavedAccounts()
+            serverInput = creds.serverUrl
+            userInput = creds.username
+            passInput = creds.password
+            credentials = creds
+            selectedLiveCategoryId = null
+            selectedLiveStream = null
+            activeTab = SectionTab.LIVE
+            showLogin = false
+            showQrModal = false
+            statusMessage = "$sourceLabel: Xtream hesabı uygulandı."
+        } else if (payload.m3uUrl.isNotBlank()) {
+            val cleanUrl = payload.m3uUrl.trim()
+            m3uInput = cleanUrl
+            prefs.saveM3uUrl(cleanUrl)
+            selectedM3uGroup = "Tümü"
+            activeTab = SectionTab.M3U
+            showLogin = false
+            showQrModal = false
+            statusMessage = "$sourceLabel: M3U8 listesi uygulandı."
+            loadM3uPlaylist(cleanUrl)
+        }
+    }
+
+    val lanServer = remember {
+        LanPlaylistServer(
+            port = 8787,
+            payloadProvider = {
+                LanPlaylistServer.fromCredentials(
+                    creds = credentials,
+                    m3uUrl = m3uInput.ifBlank { prefs.getM3uUrl() }
+                )
+            },
+            onPayloadReceived = { payload ->
+                scope.launch {
+                    applyIncomingPayload(payload, "LAN")
+                }
+            }
+        )
+    }
+
+    DisposableEffect(lanServer) {
+        onDispose { lanServer.stop() }
+    }
+
+    LaunchedEffect(isFullScreen) {
+        if (!isFullScreen && !showLogin) {
+            runCatching { channelListFocus.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(api, showLogin) {
+        if (api != null && showLogin) {
+            runCatching { accountSummary = api.getAccountSummary() }
+                .onFailure { accountSummary = "Hesap bilgisi alınamadı: ${it.message}" }
         }
     }
 
@@ -442,21 +480,7 @@ fun MainScreen(
                             runCatching {
                                 withContext(Dispatchers.IO) { LanPlaylistServer.fetchPayloadFromUrl(lanImportUrl) }
                             }.onSuccess { payload ->
-                                if (payload.type == "xtream" && payload.serverUrl.isNotBlank()) {
-                                    val creds = XtreamCredentials(payload.serverUrl, payload.username, payload.password)
-                                    prefs.saveCredentials(creds)
-                                    savedAccounts = prefs.getSavedAccounts()
-                                    credentials = creds
-                                    activeTab = SectionTab.LIVE
-                                    showLogin = false
-                                    statusMessage = "Xtream listesi LAN'dan alındı."
-                                } else if (payload.m3uUrl.isNotBlank()) {
-                                    m3uInput = payload.m3uUrl
-                                    prefs.saveM3uUrl(payload.m3uUrl)
-                                    activeTab = SectionTab.M3U
-                                    showLogin = false
-                                    loadM3uPlaylist(payload.m3uUrl)
-                                }
+                                applyIncomingPayload(payload, "LAN")
                             }.onFailure {
                                 statusMessage = "LAN alma hatası: ${it.message}"
                             }
