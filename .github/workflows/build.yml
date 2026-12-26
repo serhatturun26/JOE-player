@@ -33,13 +33,15 @@ jobs:
           fi
           chmod +x ./gradlew
 
-      - name: Prove which MainScreen is compiled
+      - name: Inspect MainScreen line 1056
         run: |
-          echo "BRANCH: ${GITHUB_REF_NAME}"
-          echo "SHA: ${GITHUB_SHA}"
-          git log -n 2 --oneline
-          find . -name "MainScreen.kt" -exec wc -l {} +
-          nl -ba app/src/main/java/com/st/player/ui/MainScreen.kt | sed -n '1005,1013p' || true
+          python3 - <<'EOF'
+          p = "app/src/main/java/com/st/player/ui/MainScreen.kt"
+          lines = open(p, encoding="utf-8", errors="replace").splitlines()
+          print("TOTAL:", len(lines))
+          for n in range(max(1, 1052), min(len(lines), 1062) + 1):
+              print(f"{n}: {lines[n-1]}")
+          EOF
 
       - name: Build Debug APK
         run: ./gradlew clean assembleDebug --console=plain
