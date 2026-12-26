@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -99,6 +100,7 @@ fun MainScreen(
     val epgCache = remember { EpgCacheHelper() }
     val channelListFocus = remember { FocusRequester() }
     val fullScreenBackFocus = remember { FocusRequester() }
+    val channelListState = rememberLazyListState()
 
     var credentials by remember { mutableStateOf<XtreamCredentials?>(initialCredentials) }
     var savedAccounts by remember { mutableStateOf(prefs.getSavedAccounts()) }
@@ -303,6 +305,10 @@ fun MainScreen(
             return@LaunchedEffect
         }
         prefs.saveLastLiveStreamId(streamId)
+        val idx = liveStreams.indexOfFirst { it.streamId == streamId }
+        if (idx >= 0) {
+            runCatching { channelListState.animateScrollToItem(idx) }
+        }
         val cached = epgCache.get(streamId)
         if (cached.isNotEmpty()) {
             currentEpg = cached
@@ -842,6 +848,7 @@ fun MainScreen(
                 }
 
                 LazyColumn(
+                    state = channelListState,
                     modifier = Modifier
                         .weight(0.36f)
                         .fillMaxHeight()
