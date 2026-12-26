@@ -48,7 +48,7 @@ jobs:
           fi
           chmod +x ./gradlew
 
-      - name: Patch MainScreen String-to-Int mismatch if present
+      - name: Inspect and fix MainScreen line 1059
         run: |
           python3 - <<'EOF'
           from pathlib import Path
@@ -58,29 +58,23 @@ jobs:
           if not p.exists():
               raise SystemExit(0)
 
-          text = p.read_text(encoding="utf-8", errors="replace")
-          lines = text.splitlines()
-          orig = text
+          lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+          print("TOTAL:", len(lines))
+          for i in range(max(0, 1054), min(len(lines), 1064)):
+              print(f"{i+1}: {lines[i]}")
 
-          # Satir 1059 civarini logla (varsa)
           if len(lines) >= 1059:
-              print("=== MainScreen around 1059 ===")
-              for i in range(max(0, 1053), min(len(lines), 1065)):
-                  print(f"{i+1}: {lines[i]}")
-
-          # Bilinen String->Int gecislerini guvenli hale getir
-          replacements = [
-              (r"(buildLiveStreamUrl\(\s*)([A-Za-z0-9_?.]+)(\s*\))", r"\1(\2.toString().toIntOrNull() ?: 0)\3"),
-              (r"(getShortEpg\(\s*)([A-Za-z0-9_?.]+)", r"\1(\2.toString().toIntOrNull() ?: 0)"),
-              (r"(toggleFavorite\(\s*)([A-Za-z0-9_?.]+)(\s*\))", r"\1(\2.toString().toIntOrNull() ?: 0)\3"),
-              (r"(channelNumber\s*=\s*)([A-Za-z0-9_?.]+)", r"\1\2.toString().toIntOrNull()"),
-          ]
-          for pattern, repl in replacements:
-              text = re.sub(pattern, repl, text)
-
-          if text != orig:
-              p.write_text(text, encoding="utf-8")
-              print("Patched MainScreen.kt")
+              line = lines[1058]
+              fixed = re.sub(r'(\b\w+\.toIntOrNull\(\))', r'(\1 ?: 0)', line)
+              if fixed == line:
+                  fixed = re.sub(
+                      r'([A-Za-z0-9_]+)(\s*[,)])',
+                      lambda m: f"{m.group(1)}.toIntOrNull() ?: 0{m.group(2)}" if m.group(1) in {"streamId", "seriesId", "num", "id"} else m.group(0),
+                      line
+                  )
+              lines[1058] = fixed
+              p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+              print("UPDATED 1059:", fixed)
           EOF
 
       - name: Build Debug APK
