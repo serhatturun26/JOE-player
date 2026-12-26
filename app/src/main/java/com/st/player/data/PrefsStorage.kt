@@ -73,6 +73,14 @@ class PrefsStorage(context: Context) {
         prefs.edit().putString("m3u_url", url.trim()).apply()
     }
 
+    fun getLastM3uUrl(): String = prefs.getString("last_m3u_url", "").orEmpty()
+
+    fun saveLastM3uUrl(url: String) {
+        val clean = url.trim()
+        if (clean.isEmpty()) return
+        prefs.edit().putString("last_m3u_url", clean).apply()
+    }
+
     fun getM3uCache(): List<M3uEntry> {
         val raw = prefs.getString("m3u_cache_json", null) ?: return emptyList()
         val type = object : TypeToken<List<M3uEntry>>() {}.type
