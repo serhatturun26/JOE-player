@@ -27,11 +27,24 @@ jobs:
           grep -q '^android\.nonTransitiveRClass=' gradle.properties || echo 'android.nonTransitiveRClass=true' >> gradle.properties
           grep -q '^org\.gradle\.jvmargs=' gradle.properties || echo 'org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8' >> gradle.properties
 
-      - name: Ensure Gradle wrapper executable
+      - name: Ensure Gradle 8.9 Wrapper
         run: |
-          if [ ! -f ./gradlew ]; then
-            echo "ERROR: ./gradlew missing; commit gradle wrapper files to repository."
-            exit 1
+          mkdir -p gradle/wrapper
+          cat > gradle/wrapper/gradle-wrapper.properties <<'EOF'
+          DistributionBase=GRADLE_USER_HOME
+          distributionPath=wrapper/dists
+          distributionUrl=https\://services.gradle.org/distributions/gradle-8.9-all.zip
+          networkTimeout=10000
+          validateDistributionUrl=true
+          zipStoreBase=GRADLE_USER_HOME
+          zipStorePath=wrapper/dists
+          EOF
+
+          if [ ! -f ./gradlew ] || [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+            GRADLE_ZIP="/tmp/gradle-8.9-bin.zip"
+            curl -fsSL "https://services.gradle.org/distributions/gradle-8.9-bin.zip" -o "$GRADLE_ZIP"
+            unzip -q "$GRADLE_ZIP" -d /tmp/gradle-dist
+            /tmp/gradle-dist/gradle-8.9/bin/gradle wrapper --gradle-version 8.9 --distribution-type all
           fi
           chmod +x ./gradlew
 
