@@ -125,9 +125,9 @@ fun MainScreen(
     var selectedLiveStream by remember { mutableStateOf<LiveStream?>(null) }
     var currentEpg by remember { mutableStateOf<List<EpgListing>>(emptyList()) }
 
-    var m3uEntries by remember { mutableStateOf<List<M3uEntry>>(emptyList()) }
+    var m3uEntries by remember { mutableStateOf<List<M3uEntry>>(prefs.getM3uCache()) }
     var selectedM3uGroup by remember { mutableStateOf("Tümü") }
-    var selectedM3uEntry by remember { mutableStateOf<M3uEntry?>(null) }
+    var selectedM3uEntry by remember { mutableStateOf<M3uEntry?>(prefs.getM3uCache().firstOrNull()) }
 
     var vodCategories by remember { mutableStateOf<List<VodCategory>>(emptyList()) }
     var vodStreams by remember { mutableStateOf<List<VodStream>>(emptyList()) }
@@ -151,7 +151,14 @@ fun MainScreen(
     fun loadM3uPlaylist(url: String) {
         val cleanUrl = url.trim()
         if (cleanUrl.isBlank()) {
-            statusMessage = "M3U URL boş."
+            val cached = prefs.getM3uCache()
+            if (cached.isNotEmpty()) {
+                m3uEntries = cached
+                selectedM3uEntry = cached.firstOrNull()
+                statusMessage = "Önbellekten M3U yüklendi (${cached.size} kanal)."
+            } else {
+                statusMessage = "M3U URL boş."
+            }
             return
         }
         prefs.saveM3uUrl(cleanUrl)
@@ -160,13 +167,21 @@ fun MainScreen(
             runCatching {
                 val parsed = M3uParser.fetchEntries(cleanUrl)
                 m3uEntries = parsed
+                prefs.saveM3uCache(parsed)
                 selectedM3uGroup = "Tümü"
                 val savedUrl = prefs.getPlaybackPosition("m3u_last_url")
                 selectedM3uEntry = parsed.firstOrNull { it.url.hashCode().toLong() == savedUrl }
                     ?: parsed.firstOrNull()
                 statusMessage = if (parsed.isEmpty()) "M3U içinde yayın bulunamadı." else null
-            }.onFailure {
-                statusMessage = "M3U hatası: ${it.message ?: "Bilinmeyen hata"}"
+            }.onFailure { err ->
+                val cached = prefs.getM3uCache()
+                if (cached.isNotEmpty()) {
+                    m3uEntries = cached
+                    if (selectedM3uEntry == null) selectedM3uEntry = cached.firstOrNull()
+                    statusMessage = "Ağ hatası (${err.message}); önbellek gösteriliyor."
+                } else {
+                    statusMessage = "M3U hatası: ${err.message ?: "Bilinmeyen hata"}"
+                }
             }
         }
     }
@@ -226,7 +241,7 @@ fun MainScreen(
 
     LaunchedEffect(api, activeTab) {
         if (activeTab == SectionTab.M3U) {
-            if (m3uEntries.isEmpty() && prefs.getM3uUrl().isNotBlank()) {
+            if (m3uEntries.isEmpty() || prefs.getM3uUrl().isNotBlank()) {
                 loadM3uPlaylist(prefs.getM3uUrl())
             }
         } else if (api != null) {
@@ -681,49 +696,58 @@ fun MainScreen(
                     val q = searchQuery.trim().lowercase()
                     when (activeTab) {
                         SectionTab.M3U -> {
-                            items(visibleM3uEntries, key = { "${it.number}_${it.url}" }) { entry ->
-                                val isSelected = entry.url == selectedM3uEntry?.url
-                                val isFav = m3uFavorites.contains(entry.url)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(
-                                            if (isSelected) Color(0xFF1E3A5F) else Color.Transparent,
-                                            RoundedCornerShape(6.dp)
-                                        )
-                                        .clickable {
-                                            if (isSelected) {
-                                                isFullScreen = true
-                                            } else {
-                                                selectedM3uEntry = entry
-                                            }
-                                        }
-                                        .focusable()
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    AsyncImage(
-                                        model = entry.logo,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(30.dp)
+                            if (visibleM3uEntries.isEmpty()) {
+                                item {
+                                    EmptyFilterNotice(
+                                        hasQuery = q.isNotEmpty(),
+                                        onClear = { searchQuery = "" }
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "${entry.number} ${entry.name}",
-                                        color = Color.White,
-                                        fontSize = 14.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = if (isFav) "★" else "☆",
-                                        color = Color(0xFFFFD54F),
-                                        fontSize = 18.sp,
+                                }
+                            } else {
+                                items(visibleM3uEntries, key = { "${it.number}_${it.url}" }) { entry ->
+                                    val isSelected = entry.url == selectedM3uEntry?.url
+                                    val isFav = m3uFavorites.contains(entry.url)
+                                    Row(
                                         modifier = Modifier
-                                            .clickable { m3uFavorites = prefs.toggleM3uFavorite(entry.url) }
-                                            .padding(horizontal = 6.dp)
-                                    )
+                                            .fillMaxWidth()
+                                            .background(
+                                                if (isSelected) Color(0xFF1E3A5F) else Color.Transparent,
+                                                RoundedCornerShape(6.dp)
+                                            )
+                                            .clickable {
+                                                if (isSelected) {
+                                                    isFullScreen = true
+                                                } else {
+                                                    selectedM3uEntry = entry
+                                                }
+                                            }
+                                            .focusable()
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        AsyncImage(
+                                            model = entry.logo,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(30.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "${entry.number} ${entry.name}",
+                                            color = Color.White,
+                                            fontSize = 14.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = if (isFav) "★" else "☆",
+                                            color = Color(0xFFFFD54F),
+                                            fontSize = 18.sp,
+                                            modifier = Modifier
+                                                .clickable { m3uFavorites = prefs.toggleM3uFavorite(entry.url) }
+                                                .padding(horizontal = 6.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -732,48 +756,57 @@ fun MainScreen(
                                 .filter { activeTab != SectionTab.FAVORITES || favorites.contains(it.streamId) }
                                 .filter { q.isEmpty() || it.name.lowercase().contains(q) }
 
-                            items(filtered, key = { it.streamId }) { stream ->
-                                val isFav = favorites.contains(stream.streamId)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(
-                                            if (stream.streamId == selectedLiveStream?.streamId) Color(0xFF1E3A5F) else Color.Transparent,
-                                            RoundedCornerShape(6.dp)
-                                        )
-                                        .clickable {
-                                            if (selectedLiveStream?.streamId == stream.streamId) {
-                                                isFullScreen = true
-                                            } else {
-                                                selectedLiveStream = stream
-                                            }
-                                        }
-                                        .focusable()
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    AsyncImage(
-                                        model = stream.streamIcon,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(30.dp)
+                            if (filtered.isEmpty()) {
+                                item {
+                                    EmptyFilterNotice(
+                                        hasQuery = q.isNotEmpty(),
+                                        onClear = { searchQuery = "" }
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "${stream.num} ${stream.name}",
-                                        color = Color.White,
-                                        fontSize = 14.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = if (isFav) "★" else "☆",
-                                        color = Color(0xFFFFD54F),
-                                        fontSize = 18.sp,
+                                }
+                            } else {
+                                items(filtered, key = { it.streamId }) { stream ->
+                                    val isFav = favorites.contains(stream.streamId)
+                                    Row(
                                         modifier = Modifier
-                                            .clickable { favorites = prefs.toggleFavorite(stream.streamId) }
-                                            .padding(horizontal = 6.dp)
-                                    )
+                                            .fillMaxWidth()
+                                            .background(
+                                                if (stream.streamId == selectedLiveStream?.streamId) Color(0xFF1E3A5F) else Color.Transparent,
+                                                RoundedCornerShape(6.dp)
+                                            )
+                                            .clickable {
+                                                if (selectedLiveStream?.streamId == stream.streamId) {
+                                                    isFullScreen = true
+                                                } else {
+                                                    selectedLiveStream = stream
+                                                }
+                                            }
+                                            .focusable()
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        AsyncImage(
+                                            model = stream.streamIcon,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(30.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "${stream.num} ${stream.name}",
+                                            color = Color.White,
+                                            fontSize = 14.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = if (isFav) "★" else "☆",
+                                            color = Color(0xFFFFD54F),
+                                            fontSize = 18.sp,
+                                            modifier = Modifier
+                                                .clickable { favorites = prefs.toggleFavorite(stream.streamId) }
+                                                .padding(horizontal = 6.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -964,6 +997,38 @@ fun MainScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun EmptyFilterNotice(
+    hasQuery: Boolean,
+    onClear: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = if (hasQuery) "Aramaya uygun yayın bulunamadı." else "Bu kategoride yayın yok.",
+            color = Color(0xFFB0BEC5),
+            fontSize = 13.sp
+        )
+        if (hasQuery) {
+            Text(
+                text = "Aramayı Temizle",
+                color = Color(0xFF00E5FF),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .background(Color(0xFF162236), RoundedCornerShape(6.dp))
+                    .clickable(onClick = onClear)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            )
         }
     }
 }
