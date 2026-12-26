@@ -226,18 +226,18 @@ fun MainScreen(
             credentials = creds
             selectedLiveCategoryId = null
             selectedLiveStream = null
-            activeTab = SectionTab.LIVE
-            showLogin = false
             showQrModal = false
+            showLogin = false
+            activeTab = SectionTab.LIVE
             statusMessage = "$sourceLabel: Xtream hesabı uygulandı."
         } else if (payload.m3uUrl.isNotBlank()) {
             val cleanUrl = payload.m3uUrl.trim()
             m3uInput = cleanUrl
             prefs.saveM3uUrl(cleanUrl)
             selectedM3uGroup = "Tümü"
-            activeTab = SectionTab.M3U
-            showLogin = false
             showQrModal = false
+            showLogin = false
+            activeTab = SectionTab.M3U
             statusMessage = "$sourceLabel: M3U8 listesi uygulandı."
             loadM3uPlaylist(cleanUrl)
         }
@@ -253,7 +253,7 @@ fun MainScreen(
                 )
             },
             onPayloadReceived = { payload ->
-                scope.launch {
+                scope.launch(Dispatchers.Main.immediate) {
                     applyIncomingPayload(payload, "LAN")
                 }
             }
@@ -262,6 +262,19 @@ fun MainScreen(
 
     DisposableEffect(lanServer) {
         onDispose { lanServer.stop() }
+    }
+
+    // QR modal açıkken gelen payload'u ek güvence olarak yokla
+    LaunchedEffect(showQrModal) {
+        if (!showQrModal) return@LaunchedEffect
+        while (showQrModal) {
+            val pending = lanServer.consumeReceivedPayload()
+            if (pending != null) {
+                applyIncomingPayload(pending, "LAN")
+                break
+            }
+            delay(500L)
+        }
     }
 
     LaunchedEffect(isFullScreen) {
