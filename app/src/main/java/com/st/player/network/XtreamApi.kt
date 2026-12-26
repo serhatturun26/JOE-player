@@ -33,11 +33,6 @@ data class XtreamAccountResponse(
 )
 
 class XtreamApi(private val creds: XtreamCredentials) {
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .build()
-
     private val gson = Gson()
 
     private fun baseUrl(): String = creds.serverUrl.trim().trimEnd('/')
@@ -49,7 +44,7 @@ class XtreamApi(private val creds: XtreamCredentials) {
 
     private suspend fun getJson(url: String): String = withContext(Dispatchers.IO) {
         val req = Request.Builder().url(url).build()
-        client.newCall(req).execute().use { resp ->
+        sharedClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) error("HTTP ${resp.code}")
             resp.body?.string().orEmpty()
         }
@@ -111,7 +106,9 @@ class XtreamApi(private val creds: XtreamCredentials) {
 
     suspend fun getSeriesInfo(seriesId: Int): SeriesInfoResponse {
         val json = getJson(apiUrl("get_series_info", "&series_id=$seriesId"))
-        return gson.fromJson(json, SeriesInfoResponse::class.java)
+        return runCatching { gson.fromJson(json, SeriesInfoResponse::class.java) }
+            .getOrNull()
+            ?: SeriesInfoResponse()
     }
 
     fun buildLiveStreamUrl(streamId: Int): String =
@@ -130,4 +127,11 @@ class XtreamApi(private val creds: XtreamCredentials) {
     private data class EpgResponse(
         @SerializedName("epg_listings") val listings: List<EpgListing>? = null
     )
+
+    companion object {
+        private val sharedClient: OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .build()
+    }
 }
