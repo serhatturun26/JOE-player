@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -312,7 +314,8 @@ fun MainScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF0A0F1A)),
+                .background(Color(0xFF0A0F1A))
+                .statusBarsPadding(),
             contentAlignment = Alignment.Center
         ) {
             Column(
@@ -597,15 +600,16 @@ fun MainScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF0A0F1A))
+            .statusBarsPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(58.dp)
+                    .height(64.dp)
                     .background(Color(0xFF101828))
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp),
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -628,7 +632,7 @@ fun MainScreen(
                                 loadTabData(api, tab)
                             }
                             .focusable()
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
                     ) {
                         Text(tab.label, color = Color.White, fontSize = 12.sp)
                     }
@@ -638,7 +642,9 @@ fun MainScreen(
                     onValueChange = { searchQuery = it },
                     placeholder = { Text("Ara...", fontSize = 12.sp) },
                     singleLine = true,
-                    modifier = Modifier.width(150.dp)
+                    modifier = Modifier
+                        .width(150.dp)
+                        .height(48.dp)
                 )
                 if (searchQuery.isNotEmpty()) {
                     Text(
