@@ -459,6 +459,79 @@ fun MainScreen(
                     Text(accountSummary.orEmpty(), color = Color(0xFFFFD54F), fontSize = 12.sp)
                 }
 
+                if (savedAccounts.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF0A0F1A), RoundedCornerShape(8.dp))
+                            .border(1.dp, Color(0xFF263248), RoundedCornerShape(8.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            "Kayıtlı Xtream Hesapları",
+                            color = Color(0xFF00E5FF),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        savedAccounts.forEach { acc ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color(0xFF162236), RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        serverInput = acc.serverUrl
+                                        userInput = acc.username
+                                        passInput = acc.password
+                                        prefs.saveCredentials(acc)
+                                        credentials = acc
+                                        selectedLiveCategoryId = null
+                                        selectedLiveStream = null
+                                        activeTab = SectionTab.LIVE
+                                        showQrModal = false
+                                        stopLanServerSafe()
+                                        showLogin = false
+                                        loadTabData(XtreamApi(acc), SectionTab.LIVE)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        acc.username.ifBlank { "Hesap" },
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        acc.serverUrl,
+                                        color = Color(0xFF9FB3C8),
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .background(Color(0xFF2B1620), RoundedCornerShape(4.dp))
+                                        .clickable {
+                                            prefs.removeSavedAccount(acc)
+                                            savedAccounts = prefs.getSavedAccounts()
+                                            statusMessage = "Kayıtlı hesap silindi."
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text("Sil", color = Color(0xFFFF6B6B), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 OutlinedTextField(value = serverInput, onValueChange = { serverInput = it }, label = { Text("Sunucu URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = userInput, onValueChange = { userInput = it }, label = { Text("Kullanıcı Adı") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = passInput, onValueChange = { passInput = it }, label = { Text("Şifre") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
