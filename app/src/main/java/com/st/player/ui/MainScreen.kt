@@ -214,82 +214,6 @@ fun MainScreen(
         }
     }
 
-    fun applyIncomingPayload(payload: SharePayload, sourceLabel: String) {
-        if (payload.type == "xtream" && payload.serverUrl.isNotBlank()) {
-            val normalizedUrl = if (payload.serverUrl.startsWith("http")) payload.serverUrl else "http://${payload.serverUrl}"
-            val creds = XtreamCredentials(normalizedUrl.trimEnd('/'), payload.username.trim(), payload.password.trim())
-            prefs.saveCredentials(creds)
-            savedAccounts = prefs.getSavedAccounts()
-            serverInput = creds.serverUrl
-            userInput = creds.username
-            passInput = creds.password
-            credentials = creds
-            selectedLiveCategoryId = null
-            selectedLiveStream = null
-            showQrModal = false
-            showLogin = false
-            activeTab = SectionTab.LIVE
-            statusMessage = "$sourceLabel: Xtream hesabı uygulandı."
-        } else if (payload.m3uUrl.isNotBlank()) {
-            val cleanUrl = payload.m3uUrl.trim()
-            m3uInput = cleanUrl
-            prefs.saveM3uUrl(cleanUrl)
-            selectedM3uGroup = "Tümü"
-            showQrModal = false
-            showLogin = false
-            activeTab = SectionTab.M3U
-            statusMessage = "$sourceLabel: M3U8 listesi uygulandı."
-            loadM3uPlaylist(cleanUrl)
-        }
-    }
-
-    val lanServer = remember {
-        LanPlaylistServer(
-            port = 8787,
-            payloadProvider = {
-                LanPlaylistServer.fromCredentials(
-                    creds = credentials,
-                    m3uUrl = m3uInput.ifBlank { prefs.getM3uUrl() }
-                )
-            },
-            onPayloadReceived = { payload ->
-                scope.launch(Dispatchers.Main.immediate) {
-                    applyIncomingPayload(payload, "LAN")
-                }
-            }
-        )
-    }
-
-    DisposableEffect(lanServer) {
-        onDispose { lanServer.stop() }
-    }
-
-    // QR modal açıkken gelen payload'u ek güvence olarak yokla
-    LaunchedEffect(showQrModal) {
-        if (!showQrModal) return@LaunchedEffect
-        while (showQrModal) {
-            val pending = lanServer.consumeReceivedPayload()
-            if (pending != null) {
-                applyIncomingPayload(pending, "LAN")
-                break
-            }
-            delay(500L)
-        }
-    }
-
-    LaunchedEffect(isFullScreen) {
-        if (!isFullScreen && !showLogin) {
-            runCatching { channelListFocus.requestFocus() }
-        }
-    }
-
-    LaunchedEffect(api, showLogin) {
-        if (api != null && showLogin) {
-            runCatching { accountSummary = api.getAccountSummary() }
-                .onFailure { accountSummary = "Hesap bilgisi alınamadı: ${it.message}" }
-        }
-    }
-
     fun loadTabData(targetApi: XtreamApi?, tab: SectionTab) {
         if (tab == SectionTab.M3U) {
             loadM3uPlaylist(m3uInput.ifBlank { prefs.getM3uUrl() })
@@ -348,6 +272,82 @@ fun MainScreen(
             } catch (e: Exception) {
                 statusMessage = "Bağlantı hatası: ${e.message ?: "Bilinmeyen hata"}"
             }
+        }
+    }
+
+    fun applyIncomingPayload(payload: SharePayload, sourceLabel: String) {
+        if (payload.type == "xtream" && payload.serverUrl.isNotBlank()) {
+            val normalizedUrl = if (payload.serverUrl.startsWith("http")) payload.serverUrl else "http://${payload.serverUrl}"
+            val creds = XtreamCredentials(normalizedUrl.trimEnd('/'), payload.username.trim(), payload.password.trim())
+            prefs.saveCredentials(creds)
+            savedAccounts = prefs.getSavedAccounts()
+            serverInput = creds.serverUrl
+            userInput = creds.username
+            passInput = creds.password
+            credentials = creds
+            selectedLiveCategoryId = null
+            selectedLiveStream = null
+            showQrModal = false
+            showLogin = false
+            activeTab = SectionTab.LIVE
+            statusMessage = "$sourceLabel: Xtream hesabı uygulandı."
+            loadTabData(XtreamApi(creds), SectionTab.LIVE)
+        } else if (payload.m3uUrl.isNotBlank()) {
+            val cleanUrl = payload.m3uUrl.trim()
+            m3uInput = cleanUrl
+            prefs.saveM3uUrl(cleanUrl)
+            selectedM3uGroup = "Tümü"
+            showQrModal = false
+            showLogin = false
+            activeTab = SectionTab.M3U
+            statusMessage = "$sourceLabel: M3U8 listesi uygulandı."
+            loadM3uPlaylist(cleanUrl)
+        }
+    }
+
+    val lanServer = remember {
+        LanPlaylistServer(
+            port = 8787,
+            payloadProvider = {
+                LanPlaylistServer.fromCredentials(
+                    creds = credentials,
+                    m3uUrl = m3uInput.ifBlank { prefs.getM3uUrl() }
+                )
+            },
+            onPayloadReceived = { payload ->
+                scope.launch(Dispatchers.Main.immediate) {
+                    applyIncomingPayload(payload, "LAN")
+                }
+            }
+        )
+    }
+
+    DisposableEffect(lanServer) {
+        onDispose { lanServer.stop() }
+    }
+
+    LaunchedEffect(showQrModal) {
+        if (!showQrModal) return@LaunchedEffect
+        while (showQrModal) {
+            val pending = lanServer.consumeReceivedPayload()
+            if (pending != null) {
+                applyIncomingPayload(pending, "LAN")
+                break
+            }
+            delay(500L)
+        }
+    }
+
+    LaunchedEffect(isFullScreen) {
+        if (!isFullScreen && !showLogin) {
+            runCatching { channelListFocus.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(api, showLogin) {
+        if (api != null && showLogin) {
+            runCatching { accountSummary = api.getAccountSummary() }
+                .onFailure { accountSummary = "Hesap bilgisi alınamadı: ${it.message}" }
         }
     }
 
@@ -423,7 +423,7 @@ fun MainScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("ST PLAYER • HESAP & LAN QR", color = Color(0xFF00E5FF), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("JOE PLAYER • HESAP & LAN QR", color = Color(0xFF00E5FF), fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     if (canGoBackFromLogin) {
                         Box(
                             modifier = Modifier
@@ -452,13 +452,15 @@ fun MainScreen(
                             val raw = serverInput.trim()
                             if (raw.isNotEmpty()) {
                                 val normalizedUrl = if (raw.startsWith("http")) raw else "http://$raw"
-                                val creds = XtreamCredentials(normalizedUrl, userInput.trim(), passInput.trim())
+                                val creds = XtreamCredentials(normalizedUrl.trimEnd('/'), userInput.trim(), passInput.trim())
                                 prefs.saveCredentials(creds)
                                 savedAccounts = prefs.getSavedAccounts()
                                 credentials = creds
+                                selectedLiveCategoryId = null
                                 selectedLiveStream = null
                                 activeTab = SectionTab.LIVE
                                 showLogin = false
+                                loadTabData(XtreamApi(creds), SectionTab.LIVE)
                             }
                         },
                         modifier = Modifier.weight(1f)
@@ -576,6 +578,29 @@ fun MainScreen(
         }
     }
 
+    val isCurrentFavorite = when (activeTab) {
+        SectionTab.LIVE, SectionTab.FAVORITES -> selectedLiveStream?.let { favorites.contains(it.streamId) } ?: false
+        SectionTab.M3U -> selectedM3uEntry?.let { m3uFavorites.contains(it.url) } ?: false
+        else -> false
+    }
+
+    fun toggleCurrentFavorite() {
+        when (activeTab) {
+            SectionTab.LIVE, SectionTab.FAVORITES -> {
+                val streamId: Int = selectedLiveStream?.streamId ?: return
+                favorites = prefs.toggleFavorite(streamId)
+                favoriteLiveStreams = favoriteLiveStreams.filter { favorites.contains(it.streamId) }
+                statusMessage = if (favorites.contains(streamId)) "Favorilere eklendi." else "Favorilerden çıkarıldı."
+            }
+            SectionTab.M3U -> {
+                val url = selectedM3uEntry?.url ?: return
+                m3uFavorites = prefs.toggleM3uFavorite(url)
+                statusMessage = if (m3uFavorites.contains(url)) "Favorilere eklendi." else "Favorilerden çıkarıldı."
+            }
+            else -> Unit
+        }
+    }
+
     fun zapLive(delta: Int) {
         if (activeTab == SectionTab.M3U) {
             val list = visibleM3uEntries.ifEmpty { m3uEntries }
@@ -624,7 +649,7 @@ fun MainScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("ST PLAYER", color = Color(0xFF00E5FF), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("JOE PLAYER", color = Color(0xFF00E5FF), fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 SectionTab.entries.forEach { tab ->
                     val selected = tab == activeTab
                     Box(
@@ -637,9 +662,22 @@ fun MainScreen(
                     ) { Text(tab.label, color = Color.White, fontSize = 12.sp) }
                 }
                 OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it }, placeholder = { Text("Ara...", fontSize = 12.sp) }, singleLine = true, modifier = Modifier.width(150.dp).height(48.dp))
+                if (isLiveTab && (selectedLiveStream != null || selectedM3uEntry != null)) {
+                    Box(modifier = Modifier.background(Color(0xFF162236), RoundedCornerShape(6.dp)).clickable { toggleCurrentFavorite() }.focusable().padding(horizontal = 10.dp, vertical = 9.dp)) {
+                        Text(if (isCurrentFavorite) "★ Favori" else "☆ Favori", color = Color(0xFFFFD54F), fontSize = 12.sp)
+                    }
+                }
+                Box(modifier = Modifier.background(Color(0xFF162236), RoundedCornerShape(6.dp)).clickable { loadTabData(api, activeTab) }.focusable().padding(horizontal = 10.dp, vertical = 9.dp)) {
+                    Text("Yenile", color = Color(0xFF00E5FF), fontSize = 12.sp)
+                }
                 Box(modifier = Modifier.background(Color(0xFF1E3A5F), RoundedCornerShape(6.dp)).clickable { showLogin = true }.focusable().padding(horizontal = 12.dp, vertical = 9.dp)) {
                     Text("Hesap / QR", color = Color.White, fontSize = 12.sp)
                 }
+            }
+
+            val currentStatus = statusMessage
+            if (currentStatus != null) {
+                Text(currentStatus, color = Color(0xFF00E5FF), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
 
             Row(modifier = Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
