@@ -172,6 +172,26 @@ fun MainScreen(
     var isFullScreen by remember { mutableStateOf(false) }
 
     val api = remember(credentials) { credentials?.let { XtreamApi(it) } }
+    val pendingLanPayload = remember { mutableStateOf<SharePayload?>(null) }
+
+    val lanServer = remember {
+        LanPlaylistServer(
+            preferredPort = 8787,
+            payloadProvider = {
+                LanPlaylistServer.fromCredentials(
+                    creds = credentials,
+                    m3uUrl = m3uInput.ifBlank { prefs.getM3uUrl() }
+                )
+            },
+            onPayloadReceived = { payload ->
+                pendingLanPayload.value = payload
+            }
+        )
+    }
+
+    fun stopLanServerSafe() {
+        runCatching { lanServer.stop() }
+    }
 
     fun loadM3uPlaylist(url: String) {
         val cleanUrl = url.trim()
@@ -290,7 +310,7 @@ fun MainScreen(
             showQrModal = false
             showLogin = false
             activeTab = SectionTab.LIVE
-            lanServerStopSafe()
+            stopLanServerSafe()
             statusMessage = "$sourceLabel: Xtream hesabı uygulandı."
             loadTabData(XtreamApi(creds), SectionTab.LIVE)
         } else if (payload.m3uUrl.isNotBlank()) {
@@ -301,35 +321,20 @@ fun MainScreen(
             showQrModal = false
             showLogin = false
             activeTab = SectionTab.M3U
-            lanServerStopSafe()
+            stopLanServerSafe()
             statusMessage = "$sourceLabel: M3U8 listesi uygulandı."
             loadM3uPlaylist(cleanUrl)
         }
     }
 
-    val lanServer = remember {
-        LanPlaylistServer(
-            preferredPort = 8787,
-            payloadProvider = {
-                LanPlaylistServer.fromCredentials(
-                    creds = credentials,
-                    m3uUrl = m3uInput.ifBlank { prefs.getM3uUrl() }
-                )
-            },
-            onPayloadReceived = { payload ->
-                scope.launch(Dispatchers.Main.immediate) {
-                    applyIncomingPayload(payload, "LAN")
-                }
-            }
-        )
-    }
-
-    fun lanServerStopSafe() {
-        runCatching { lanServer.stop() }
+    LaunchedEffect(pendingLanPayload.value) {
+        val incoming = pendingLanPayload.value ?: return@LaunchedEffect
+        pendingLanPayload.value = null
+        applyIncomingPayload(incoming, "LAN")
     }
 
     DisposableEffect(lanServer) {
-        onDispose { lanServerStopSafe() }
+        onDispose { stopLanServerSafe() }
     }
 
     LaunchedEffect(showQrModal) {
@@ -405,7 +410,7 @@ fun MainScreen(
     val canGoBackFromLogin = api != null || prefs.getM3uUrl().isNotBlank() || prefs.getM3uCache().isNotEmpty()
     BackHandler(enabled = showLogin && canGoBackFromLogin) {
         showQrModal = false
-        lanServerStopSafe()
+        stopLanServerSafe()
         showLogin = false
         statusMessage = null
     }
@@ -439,7 +444,7 @@ fun MainScreen(
                                 .border(1.dp, Color(0xFF263248), RoundedCornerShape(6.dp))
                                 .clickable {
                                     showQrModal = false
-                                    lanServerStopSafe()
+                                    stopLanServerSafe()
                                     showLogin = false
                                     statusMessage = null
                                 }
@@ -473,7 +478,7 @@ fun MainScreen(
                                 selectedLiveStream = null
                                 activeTab = SectionTab.LIVE
                                 showQrModal = false
-                                lanServerStopSafe()
+                                stopLanServerSafe()
                                 showLogin = false
                                 loadTabData(XtreamApi(creds), SectionTab.LIVE)
                             }
@@ -530,7 +535,7 @@ fun MainScreen(
                         .background(Color(0xCC000000))
                         .clickable {
                             showQrModal = false
-                            lanServerStopSafe()
+                            stopLanServerSafe()
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -549,7 +554,7 @@ fun MainScreen(
                         Button(
                             onClick = {
                                 showQrModal = false
-                                lanServerStopSafe()
+                                stopLanServerSafe()
                             }
                         ) { Text("Kapat") }
                     }
