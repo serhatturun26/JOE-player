@@ -519,8 +519,8 @@ fun MainScreen(
                                     modifier = Modifier
                                         .background(Color(0xFF2B1620), RoundedCornerShape(4.dp))
                                         .clickable {
-                                            prefs.removeSavedAccount(acc)
-                                            savedAccounts = prefs.getSavedAccounts()
+                                            runCatching { prefs.removeSavedAccount(acc) }
+                                            savedAccounts = savedAccounts.filterNot { it == acc }
                                             statusMessage = "Kayıtlı hesap silindi."
                                         }
                                         .padding(horizontal = 8.dp, vertical = 4.dp)
