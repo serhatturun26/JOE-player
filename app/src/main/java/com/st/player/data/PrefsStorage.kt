@@ -26,6 +26,14 @@ class PrefsStorage(private val context: Context) {
         prefs.edit().putString("saved_accounts_json", gson.toJson(current.take(10))).apply()
     }
 
+    fun loadCredentials(): XtreamCredentials? {
+        val server = prefs.getString("xtream_server", "").orEmpty().trim()
+        val user = prefs.getString("xtream_user", "").orEmpty().trim()
+        val pass = prefs.getString("xtream_pass", "").orEmpty().trim()
+        if (server.isBlank()) return null
+        return XtreamCredentials(serverUrl = server, username = user, password = pass)
+    }
+
     fun getSavedAccounts(): List<XtreamCredentials> {
         val raw = prefs.getString("saved_accounts_json", null) ?: return emptyList()
         val type = object : TypeToken<List<XtreamCredentials>>() {}.type
