@@ -83,6 +83,16 @@ class LanPlaylistServer(
             val method = parts.getOrElse(0) { "GET" }
             val path = parts.getOrElse(1) { "/" }
 
+            if (method.equals("OPTIONS", ignoreCase = true)) {
+                writeResponse(
+                    sock = sock,
+                    status = "204 No Content",
+                    contentType = "text/plain; charset=utf-8",
+                    body = ""
+                )
+                return
+            }
+
             val contentTypeHeader = lines
                 .firstOrNull { it.lowercase().startsWith("content-type:") }
                 ?.substringAfter(":")
@@ -231,6 +241,8 @@ class LanPlaylistServer(
         writer.write("Content-Type: $contentType\r\n")
         writer.write("Content-Length: ${bytes.size}\r\n")
         writer.write("Access-Control-Allow-Origin: *\r\n")
+        writer.write("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n")
+        writer.write("Access-Control-Allow-Headers: Content-Type\r\n")
         writer.write("Connection: close\r\n\r\n")
         writer.write(body)
         writer.flush()
@@ -250,7 +262,7 @@ class LanPlaylistServer(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ST PLAYER • TV'ye Gönder</title>
+<title>JOE PLAYER • TV'ye Gönder</title>
 <style>
   body{margin:0;background:#0a0f1a;color:#e6f1ff;font-family:system-ui,sans-serif;padding:20px}
   .card{max-width:480px;margin:0 auto;background:#121b2b;border:1px solid #00e5ff;border-radius:12px;padding:20px}
@@ -267,7 +279,7 @@ class LanPlaylistServer(
 </head>
 <body>
 <div class="card">
-  <h2>ST PLAYER • TV'ye Gönder</h2>
+  <h2>JOE PLAYER • TV'ye Gönder</h2>
   <div class="tabs">
     <button id="t-xtream" class="tab ${if (isXtream) "active" else ""}" onclick="setMode('xtream')">Xtream</button>
     <button id="t-m3u" class="tab ${if (!isXtream) "active" else ""}" onclick="setMode('m3u')">M3U / M3U8</button>
