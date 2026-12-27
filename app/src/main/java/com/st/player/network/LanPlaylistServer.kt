@@ -23,7 +23,7 @@ data class SharePayload(
 )
 
 class LanPlaylistServer(
-    private val port: Int = 8787,
+    private val preferredPort: Int = 8787,
     private val payloadProvider: () -> SharePayload,
     private val onPayloadReceived: ((SharePayload) -> Unit)? = null
 ) {
@@ -31,42 +31,57 @@ class LanPlaylistServer(
     private val running = AtomicBoolean(false)
     private val executor = Executors.newCachedThreadPool()
     private var serverSocket: ServerSocket? = null
+    private var activePort: Int = preferredPort
     private val lastReceived = AtomicReference<SharePayload?>(null)
 
     val shareUrl: String?
         get() {
+            if (!running.get()) return null
             val ip = getLocalIpv4Address() ?: return null
-            return "http://$ip:$port/"
+            return "http://$ip:$activePort/"
         }
 
     val jsonUrl: String?
         get() {
+            if (!running.get()) return null
             val ip = getLocalIpv4Address() ?: return null
-            return "http://$ip:$port/playlist.json"
+            return "http://$ip:$activePort/playlist.json"
         }
 
     fun consumeReceivedPayload(): SharePayload? = lastReceived.getAndSet(null)
 
     fun start(): String? {
         if (running.get()) return shareUrl
-        return runCatching {
-            val socket = ServerSocket(port).apply { reuseAddress = true }
-            serverSocket = socket
-            running.set(true)
-            executor.execute {
-                while (running.get()) {
-                    val client = runCatching { socket.accept() }.getOrNull() ?: break
-                    executor.execute { handleClient(client) }
-                }
+        val candidatePorts = listOf(preferredPort, preferredPort + 1, preferredPort + 2, 0)
+        val socket = bindFirstAvailable(candidatePorts) ?: return null
+
+        activePort = socket.localPort
+        serverSocket = socket
+        running.set(true)
+        executor.execute {
+            while (running.get()) {
+                val client = runCatching { socket.accept() }.getOrNull() ?: break
+                executor.execute { handleClient(client) }
             }
-            shareUrl
-        }.getOrNull()
+        }
+        return shareUrl
     }
 
     fun stop() {
         running.set(false)
         runCatching { serverSocket?.close() }
         serverSocket = null
+        activePort = preferredPort
+    }
+
+    private fun bindFirstAvailable(ports: List<Int>): ServerSocket? {
+        for (port in ports) {
+            val bound = runCatching {
+                ServerSocket(port).apply { reuseAddress = true }
+            }.getOrNull()
+            if (bound != null) return bound
+        }
+        return null
     }
 
     private fun handleClient(client: Socket) {
@@ -116,7 +131,7 @@ class LanPlaylistServer(
                         sock = sock,
                         status = "400 Bad Request",
                         contentType = "application/json; charset=utf-8",
-                        body = """{"ok":false,"message":"Sunucu/kullanıcı veya M3U URL eksik."}"""
+                        body = """{"ok":false,"message":"Geçerli Xtream (URL + kullanıcı) veya M3U8 URL girin."}"""
                     )
                 }
                 return
@@ -216,15 +231,20 @@ class LanPlaylistServer(
         }
         val user = p.username.trim()
         val pass = p.password.trim()
-        val m3u = p.m3uUrl.trim()
+        val m3u = p.m3uUrl.trim().let {
+            if (it.isNotEmpty() && !it.startsWith("http://") && !it.startsWith("https://")) "http://$it" else it
+        }
         val type = when {
             p.type.equals("xtream", ignoreCase = true) -> "xtream"
             p.type.equals("m3u", ignoreCase = true) -> "m3u"
             server.isNotEmpty() && user.isNotEmpty() -> "xtream"
             else -> "m3u"
         }
-        if (type == "xtream" && (server.isEmpty() || user.isEmpty())) return null
-        if (type == "m3u" && m3u.isEmpty()) return null
+        if (type == "xtream") {
+            if (server.isEmpty() || user.isEmpty() || !isValidHttpUrl(server)) return null
+        } else {
+            if (m3u.isEmpty() || !isValidHttpUrl(m3u)) return null
+        }
         return SharePayload(
             type = type,
             serverUrl = server,
@@ -232,6 +252,12 @@ class LanPlaylistServer(
             password = pass,
             m3uUrl = m3u
         )
+    }
+
+    private fun isValidHttpUrl(raw: String): Boolean {
+        val parsed = runCatching { java.net.URI(raw) }.getOrNull() ?: return false
+        val scheme = parsed.scheme?.lowercase()
+        return (scheme == "http" || scheme == "https") && !parsed.host.isNullOrBlank()
     }
 
     private fun writeResponse(sock: Socket, status: String, contentType: String, body: String) {
