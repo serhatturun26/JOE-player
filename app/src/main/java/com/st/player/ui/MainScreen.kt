@@ -290,6 +290,7 @@ fun MainScreen(
             showQrModal = false
             showLogin = false
             activeTab = SectionTab.LIVE
+            lanServerStopSafe()
             statusMessage = "$sourceLabel: Xtream hesabı uygulandı."
             loadTabData(XtreamApi(creds), SectionTab.LIVE)
         } else if (payload.m3uUrl.isNotBlank()) {
@@ -300,6 +301,7 @@ fun MainScreen(
             showQrModal = false
             showLogin = false
             activeTab = SectionTab.M3U
+            lanServerStopSafe()
             statusMessage = "$sourceLabel: M3U8 listesi uygulandı."
             loadM3uPlaylist(cleanUrl)
         }
@@ -307,7 +309,7 @@ fun MainScreen(
 
     val lanServer = remember {
         LanPlaylistServer(
-            port = 8787,
+            preferredPort = 8787,
             payloadProvider = {
                 LanPlaylistServer.fromCredentials(
                     creds = credentials,
@@ -322,8 +324,12 @@ fun MainScreen(
         )
     }
 
+    fun lanServerStopSafe() {
+        runCatching { lanServer.stop() }
+    }
+
     DisposableEffect(lanServer) {
-        onDispose { lanServer.stop() }
+        onDispose { lanServerStopSafe() }
     }
 
     LaunchedEffect(showQrModal) {
@@ -398,6 +404,8 @@ fun MainScreen(
 
     val canGoBackFromLogin = api != null || prefs.getM3uUrl().isNotBlank() || prefs.getM3uCache().isNotEmpty()
     BackHandler(enabled = showLogin && canGoBackFromLogin) {
+        showQrModal = false
+        lanServerStopSafe()
         showLogin = false
         statusMessage = null
     }
@@ -429,7 +437,12 @@ fun MainScreen(
                             modifier = Modifier
                                 .background(Color(0xFF162236), RoundedCornerShape(6.dp))
                                 .border(1.dp, Color(0xFF263248), RoundedCornerShape(6.dp))
-                                .clickable { showLogin = false; statusMessage = null }
+                                .clickable {
+                                    showQrModal = false
+                                    lanServerStopSafe()
+                                    showLogin = false
+                                    statusMessage = null
+                                }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text("← Geri", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -459,6 +472,8 @@ fun MainScreen(
                                 selectedLiveCategoryId = null
                                 selectedLiveStream = null
                                 activeTab = SectionTab.LIVE
+                                showQrModal = false
+                                lanServerStopSafe()
                                 showLogin = false
                                 loadTabData(XtreamApi(creds), SectionTab.LIVE)
                             }
@@ -513,7 +528,10 @@ fun MainScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color(0xCC000000))
-                        .clickable { showQrModal = false },
+                        .clickable {
+                            showQrModal = false
+                            lanServerStopSafe()
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Column(
@@ -528,7 +546,12 @@ fun MainScreen(
                         Text("Aynı Modeme Bağlı Cihazdan Tara", color = Color.White, fontWeight = FontWeight.Bold)
                         QrCodeView(content = lanShareUrl.orEmpty(), size = 230.dp)
                         Text(lanShareUrl.orEmpty(), color = Color(0xFF00E5FF), fontSize = 12.sp)
-                        Button(onClick = { showQrModal = false }) { Text("Kapat") }
+                        Button(
+                            onClick = {
+                                showQrModal = false
+                                lanServerStopSafe()
+                            }
+                        ) { Text("Kapat") }
                     }
                 }
             }
