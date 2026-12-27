@@ -68,10 +68,10 @@ import com.st.player.network.M3uEntry
 import com.st.player.network.M3uParser
 import com.st.player.network.SharePayload
 import com.st.player.network.XtreamApi
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 
 private enum class SectionTab(val label: String) {
     LIVE("Canlı TV"),
@@ -122,6 +122,7 @@ fun MainScreen(
     var lanShareUrl by remember { mutableStateOf<String?>(null) }
     var lanImportUrl by remember { mutableStateOf("") }
     var showQrModal by remember { mutableStateOf(false) }
+    var lastAppliedSignature by remember { mutableStateOf("") }
 
     var activeTab by remember {
         mutableStateOf(
@@ -192,6 +193,9 @@ fun MainScreen(
     fun stopLanServerSafe() {
         runCatching { lanServer.stop() }
     }
+
+    fun payloadSignature(p: SharePayload): String =
+        "${p.type}|${p.serverUrl.trim().trimEnd('/')}|${p.username.trim()}|${p.password.trim()}|${p.m3uUrl.trim()}"
 
     fun loadM3uPlaylist(url: String) {
         val cleanUrl = url.trim()
@@ -295,7 +299,16 @@ fun MainScreen(
         }
     }
 
-    fun applyIncomingPayload(payload: SharePayload, sourceLabel: String) {
+    fun applyIncomingPayload(payload: SharePayload, sourceLabel: String, force: Boolean = false) {
+        val sig = payloadSignature(payload)
+        if (!force && sig == lastAppliedSignature) {
+            showQrModal = false
+            stopLanServerSafe()
+            showLogin = false
+            return
+        }
+        lastAppliedSignature = sig
+
         if (payload.type == "xtream" && payload.serverUrl.isNotBlank()) {
             val normalizedUrl = if (payload.serverUrl.startsWith("http")) payload.serverUrl else "http://${payload.serverUrl}"
             val creds = XtreamCredentials(normalizedUrl.trimEnd('/'), payload.username.trim(), payload.password.trim())
@@ -308,9 +321,9 @@ fun MainScreen(
             selectedLiveCategoryId = null
             selectedLiveStream = null
             showQrModal = false
+            stopLanServerSafe()
             showLogin = false
             activeTab = SectionTab.LIVE
-            stopLanServerSafe()
             statusMessage = "$sourceLabel: Xtream hesabı uygulandı."
             loadTabData(XtreamApi(creds), SectionTab.LIVE)
         } else if (payload.m3uUrl.isNotBlank()) {
@@ -319,9 +332,9 @@ fun MainScreen(
             prefs.saveM3uUrl(cleanUrl)
             selectedM3uGroup = "Tümü"
             showQrModal = false
+            stopLanServerSafe()
             showLogin = false
             activeTab = SectionTab.M3U
-            stopLanServerSafe()
             statusMessage = "$sourceLabel: M3U8 listesi uygulandı."
             loadM3uPlaylist(cleanUrl)
         }
@@ -588,7 +601,7 @@ fun MainScreen(
                             runCatching {
                                 withContext(Dispatchers.IO) { LanPlaylistServer.fetchPayloadFromUrl(lanImportUrl) }
                             }.onSuccess { payload ->
-                                applyIncomingPayload(payload, "LAN")
+                                applyIncomingPayload(payload, "LAN", force = true)
                             }.onFailure {
                                 statusMessage = "LAN alma hatası: ${it.message}"
                             }
