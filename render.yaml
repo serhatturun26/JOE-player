@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: atlas-ai-proxy
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+
+    envVars:
+      - key: OPENAI_API_KEY
+        sync: false
+
+      - key: ATLAS_TOKEN
+        generateValue: true
+
+      - key: OPENAI_MODEL
+        value: gpt-4.1-mini
