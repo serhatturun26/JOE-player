@@ -1,16 +1,18 @@
 services:
   - type: web
-    name: atlas-ai-proxy
+    name: atlas-ai-gemini
+    plan: free
+    region: frankfurt
     runtime: docker
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
 
     envVars:
-      - key: OPENAI_API_KEY
+      - key: GEMINI_API_KEY
         sync: false
 
       - key: ATLAS_TOKEN
         generateValue: true
 
-      - key: OPENAI_MODEL
-        value: gpt-4.1-mini
+      - key: GEMINI_MODEL
+        value: gemini-3.1-flash-lite
