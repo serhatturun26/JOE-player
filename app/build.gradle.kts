@@ -11,8 +11,8 @@ android {
         minSdk = 31
         ndk { abiFilters += listOf("arm64-v8a") }
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0.0-offline"
+        versionCode = 3
+        versionName = "2.1.0-hybrid"
     }
     buildFeatures { compose = true }
     compileOptions {
