@@ -3,13 +3,11 @@ import json
 import os
 import threading
 import time
+import re
 import urllib.error
 import urllib.request
-
 from collections import deque
-from http.server import BaseHTTPRequestHandler
-from http.server import ThreadingHTTPServer
-
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MAX_BODY = 400_000
 WINDOW_SECONDS = 60
@@ -32,12 +30,9 @@ class RateLimit:
         limit=MAX_REQUESTS,
         window=WINDOW_SECONDS
     ):
-
         self.limit = limit
         self.window = window
-
         self.entries = deque()
-
         self.lock = threading.Lock()
 
     def allow(self):
@@ -56,7 +51,6 @@ class RateLimit:
                 return False
 
             self.entries.append(now)
-
             return True
 
 
@@ -102,83 +96,98 @@ def provider_input(payload):
     return result
 
 
-def extract_text(data):
+def gemini_contents(messages):
 
-    parts = []
+    turns = []
 
-    for item in data.get("output", []):
+    for message in messages:
 
-        if item.get("type") != "message":
+        role = (
+            "user"
+            if message["role"] == "user"
+            else "model"
+        )
+
+        if not turns and role == "model":
             continue
 
-        for part in item.get("content", []):
+        part = {"text": message["content"]}
 
-            if (
-                part.get("type") == "output_text"
-                and isinstance(part.get("text"), str)
-            ):
+        if turns and turns[-1]["role"] == role:
+            turns[-1]["parts"].append(part)
+        else:
+            turns.append({
+                "role": role,
+                "parts": [part]
+            })
 
-                parts.append(part["text"])
-
-            elif (
-                part.get("type") == "refusal"
-                and isinstance(part.get("refusal"), str)
-            ):
-
-                parts.append(part["refusal"])
-
-    return "\n".join(parts).strip()
+    return turns
 
 
-def request_openai(messages, api_key, model):
+def extract_text(data):
+
+    candidates = data.get("candidates") or []
+
+    if not candidates:
+        return ""
+
+    parts = candidates[0].get(
+        "content", {}
+    ).get("parts", [])
+
+    return "\n".join(
+        p["text"]
+        for p in parts
+        if isinstance(p, dict)
+        and isinstance(p.get("text"), str)
+        and not p.get("thought", False)
+    ).strip()
+
+
+def request_gemini(messages, api_key, model):
+
+    if not re.fullmatch(
+        r"[A-Za-z0-9._-]{1,100}",
+        model
+    ):
+        raise ValueError("invalid model")
 
     body = json.dumps({
-
-        "model": model,
-
-        "instructions": SYSTEM,
-
-        "input": messages,
-
-        "store": False,
-
-        "max_output_tokens": 800
-
+        "systemInstruction": {
+            "parts": [{"text": SYSTEM}]
+        },
+        "contents": gemini_contents(messages),
+        "generationConfig": {
+            "maxOutputTokens": 1600,
+            "candidateCount": 1
+        }
     }, ensure_ascii=False).encode("utf-8")
 
+    url = (
+        "https://generativelanguage.googleapis.com/"
+        "v1beta/models/"
+        + model
+        + ":generateContent"
+    )
+
     req = urllib.request.Request(
-
-        "https://api.openai.com/v1/responses",
-
+        url,
         data=body,
-
         method="POST",
-
         headers={
-
-            "Authorization": "Bearer " + api_key,
-
+            "x-goog-api-key": api_key,
             "Content-Type": "application/json"
         }
     )
 
-    class NoRedirect(
-        urllib.request.HTTPRedirectHandler
-    ):
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
 
-        def redirect_request(
-            self,
-            *args,
-            **kwargs
-        ):
+        def redirect_request(self, *args, **kwargs):
             return None
 
     with urllib.request.build_opener(
         NoRedirect()
-    ).open(
-        req,
-        timeout=50
-    ) as response:
+    ).open(req, timeout=50) as response:
 
         data = json.loads(
             response.read(2_000_000)
@@ -187,7 +196,28 @@ def request_openai(messages, api_key, model):
     text = extract_text(data)
 
     if not text:
-        raise ValueError("empty provider response")
+
+        if (
+            data.get(
+                "promptFeedback", {}
+            ).get("blockReason")
+            or any(
+                c.get("finishReason") in (
+                    "SAFETY",
+                    "PROHIBITED_CONTENT",
+                    "BLOCKLIST",
+                    "SPII",
+                    "RECITATION"
+                )
+                for c in (data.get("candidates") or [])
+            )
+        ):
+            return (
+                "Bu isteğe yanıt üretemiyorum. "
+                "Başka bir soru sorabilirsin."
+            )
+
+        raise ValueError("empty Gemini response")
 
     return text[:12000]
 
@@ -196,7 +226,7 @@ def handler_factory(
     api_key,
     token,
     model,
-    provider=request_openai
+    provider=request_gemini
 ):
 
     limiter = RateLimit()
@@ -208,23 +238,17 @@ def handler_factory(
     class Handler(BaseHTTPRequestHandler):
 
         def setup(self):
-
             super().setup()
-
             self.connection.settimeout(15)
 
         def log_message(self, *_):
-
             pass
 
         def send_json(self, status, payload):
 
             data = json.dumps(
-
                 payload,
-
                 ensure_ascii=False
-
             ).encode("utf-8")
 
             self.send_response(status)
@@ -250,7 +274,6 @@ def handler_factory(
             )
 
             self.end_headers()
-
             self.wfile.write(data)
 
             self.close_connection = True
@@ -258,14 +281,11 @@ def handler_factory(
         def do_GET(self):
 
             if self.path == "/health":
-
                 self.send_json(
                     200,
                     {"status": "ok"}
                 )
-
             else:
-
                 self.send_json(
                     404,
                     {"error": "not found"}
@@ -281,15 +301,16 @@ def handler_factory(
                 )
 
             header = self.headers.get(
-                "Authorization",
-                ""
+                "Authorization", ""
+            ).encode("utf-8")
+
+            expected = (
+                "Bearer " + token
             ).encode("utf-8")
 
             if not hmac.compare_digest(
-
                 header,
-
-                ("Bearer " + token).encode("utf-8")
+                expected
             ):
 
                 return self.send_json(
@@ -324,17 +345,12 @@ def handler_factory(
                     )
 
                 messages = provider_input(
-
                     json.loads(
                         self.rfile.read(length)
                     )
                 )
 
-            except (
-                ValueError,
-                UnicodeError,
-                OSError
-            ):
+            except (ValueError, UnicodeError, OSError):
 
                 return self.send_json(
                     400,
@@ -343,16 +359,11 @@ def handler_factory(
 
             if (
                 not limiter.allow()
-
-                or not slots.acquire(
-                    blocking=False
-                )
+                or not slots.acquire(blocking=False)
             ):
 
                 return self.send_json(
-
                     429,
-
                     {"error": "rate limit"}
                 )
 
@@ -371,10 +382,14 @@ def handler_factory(
 
             except urllib.error.HTTPError as exc:
 
+                print(
+                    "Gemini upstream HTTP status:",
+                    exc.code,
+                    flush=True
+                )
+
                 self.send_json(
-
                     429 if exc.code == 429 else 502,
-
                     {"error": "provider failure"}
                 )
 
@@ -386,14 +401,11 @@ def handler_factory(
             ):
 
                 self.send_json(
-
                     502,
-
                     {"error": "provider failure"}
                 )
 
             finally:
-
                 slots.release()
 
     return Handler
@@ -402,36 +414,30 @@ def handler_factory(
 def main():
 
     key = os.environ.get(
-        "OPENAI_API_KEY",
-        ""
+        "GEMINI_API_KEY", ""
     ).strip()
 
     token = os.environ.get(
-        "ATLAS_TOKEN",
-        ""
+        "ATLAS_TOKEN", ""
     ).strip()
 
     model = os.environ.get(
-        "OPENAI_MODEL",
-        "gpt-4.1-mini"
+        "GEMINI_MODEL",
+        "gemini-3.1-flash-lite"
     ).strip()
 
     if (
         not key
-
         or len(token) < 32
-
         or not token.isascii()
-
         or any(c.isspace() for c in token)
-
         or not model
     ):
 
         raise SystemExit(
-            "Set OPENAI_API_KEY, ATLAS_TOKEN "
+            "Set GEMINI_API_KEY, ATLAS_TOKEN "
             "(min. 32 ASCII characters, no spaces), "
-            "and optionally OPENAI_MODEL."
+            "and optionally GEMINI_MODEL."
         )
 
     port = int(
@@ -440,17 +446,17 @@ def main():
 
     server = ThreadingHTTPServer(
         ("0.0.0.0", port),
-        handler_factory(key, token, model)
+        handler_factory(
+            key,
+            token,
+            model
+        )
     )
 
-    print(
-        "ATLAS server ready",
-        flush=True
-    )
+    print("ATLAS server ready", flush=True)
 
     server.serve_forever()
 
 
 if __name__ == "__main__":
-
     main()
