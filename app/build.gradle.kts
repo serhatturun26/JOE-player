@@ -3,26 +3,38 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
 android {
     namespace = "com.atlas.assistant"
     compileSdk = 36
+
     defaultConfig {
         applicationId = "com.atlas.assistant"
         minSdk = 31
-        ndk { abiFilters += listOf("arm64-v8a") }
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
         targetSdk = 35
         versionCode = 3
         versionName = "2.1.0-hybrid"
     }
-    buildFeatures { compose = true }
+
+    buildFeatures {
+        compose = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
 kotlin {
-    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }
+
 dependencies {
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
     implementation("androidx.core:core-ktx:1.15.0")
