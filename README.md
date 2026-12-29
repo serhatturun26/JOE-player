@@ -1,43 +1,98 @@
-# ATLAS AI Offline v2.0
+# ATLAS AI V2.1 Hybrid — Gemini + Qwen
 
-ATLAS AI artık çevrimdışı çalışacak şekilde yeniden yapılandırıldı. Android 12+ ve arm64-v8a cihazlar için Kotlin, Jetpack Compose ve yerel LiteRT-LM CPU motoru kullanır. Önceki mavi enerji küresi arayüzü, telefon komutları ve Keystore ile şifreli sohbet hafızası korunmuştur.
+Android 12+ arm64-v8a kişisel sesli yapay zekâ asistanı.
 
-**API anahtarı, Render sunucusu ve OpenAI hesabı gerekmez.** Uygulamanın Android manifestinde INTERNET izni yoktur; model yalnız cihazda çalışır. Model dosyası bir kez tarayıcıyla indirilip Android dosya seçicisiyle aktarılır. Wi-Fi, YouTube ve tarayıcı açma komutları dış uygulamaları açar; bu uygulamaların ağ kullanımı ayrı bir konudur.
+## Özellikler
 
-## GitHub APK
+- Google Gemini yapay zekâ bağlantısı
+- Qwen3 0.6B çevrimdışı yapay zekâ
+- Mavi animasyonlu enerji küresi
+- Türkçe sesli sohbet
+- Şifreli yerel hafıza
+- Telefon komutları
+- Ses tonu ayarlama
+- GitHub Actions APK derleme
 
-1. Tam ZIP içeriğini kök dizine çıkar; GitHub deposunda klasör yollarını koru. Mevcut v1 deponu güncelleyeceksen birlikte verilen GitHub Güncelleme Rehberi içindeki yolların dosyalarını tamamen değiştir.
-2. V1'den kalan server/, Dockerfile, render.yaml ve .dockerignore artık gerekli değildir; istersen kaldır. Eski Render hizmetini kullanmıyorsan ayrıca Render panelinden durdur/sil.
-3. En son .github/workflows/android.yml dosyasını güncelle.
-4. GitHub Actions > ATLAS AI Offline - Android APK > son başarılı çalışma > Artifacts > ATLAS-AI-v2.0-Offline-debug arşivini indir, içindeki app-debug.apk'yı kur.
-5. Debug APK imzası önceki derlemeyle aynı değilse, Android güncellemeyi reddedebilir. Bu durumda eski uygulamayı kaldırıp yeniden kurmak gerekir; önceki yerel sohbet ve ayarlar silinir.
+## GitHub kurulumu
 
-## Model yükleme
+1. Mevcut V2.0 dosyalarını güncelle.
+2. GitHub Actions bölümünü aç.
+3. ATLAS AI Hybrid - Android APK seç.
+4. Başarılı derlemeyi aç.
+5. Artifacts bölümünden APK arşivini indir.
+6. ZIP içindeki app-debug.apk dosyasını kur.
 
-1. [Qwen3-0.6B.litertlm model dosyası](https://huggingface.co/litert-community/Qwen3-0.6B/blob/main/Qwen3-0.6B.litertlm) sayfasını Android tarayıcısında açıp Download düğmesine bas. Direkt dosya: https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm
-2. Yaklaşık 614 MB dosyanın tamamen inmesini bekle. İndirme + uygulamaya kopya + çalışma önbelleği için en az 1.5-2 GB boş depolama önerilir. Model ağırlıkları ZIP veya APK içinde değildir.
-3. ATLAS AI Offline > Ayarlar > Model dosyasını seç. İndirilenler içinden tam adı Qwen3-0.6B.litertlm olan dosyayı seç. Uygulama SHA-256 ile model dosyasını doğrulayıp özel depolama dizinine kopyalar.
-4. Aktarma bitince ana ekranda "Çevrimdışı model hazır" görünecek. İlk soru olarak "Kendini tanıt" yaz. Modeli açma ve yanıt üretme zaman alabilir. Uçak modunda metin sohbetini dene.
-5. Ayarlar > Modeli sil ile uygulamadaki kopyayı kaldırabilirsin. İndirilenler dosyası ve sohbet hafızası ayrı kalır.
+Eski APK imzası farklıysa güncelleme yüklenmeyebilir.
+Eski uygulamayı kaldırmak yerel hafızayı, ayarları
+ve uygulamadaki model kopyasını siler.
 
-**Yalnız bu doğrulanmış model sürümü kabul edilir.** SHA-256: c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108. Model kaynağı dosyasını ileride güncellerse yeni hash için kodun güncellenmesi gerekir. Farklı modeller desteklenmez.
+## Gemini sunucusu
 
-## Ses ve telefon
+1. https://dashboard.render.com adresine gir.
+2. GitHub hesabını bağla.
+3. New > Blueprint seç.
+4. ATLAS AI deposunu seç.
+5. render.yaml dosyasını kullan.
+6. GEMINI_API_KEY alanına Google Gemini API anahtarını gir.
+7. GEMINI_MODEL varsayılan değerini kullan.
+8. ATLAS_TOKEN otomatik oluşturulur.
+9. Free planı kontrol et ve Deploy Blueprint seç.
 
-- Mikrofon yalnız kullanıcı dokununca açılır. Android 12+ üzerindeki cihaz içi SpeechRecognizer kullanılır; çevrimiçi tanımaya otomatik geçilmez. Cihazın on-device Türkçe tanıma desteği yoksa metin sohbetini kullan.
-- Türkçe seslendirme için Android TTS motorunda çevrimdışı Türkçe ses yüklenmiş olmalıdır. Türkçe çevrimdışı ses yoksa yazılı konuşma kullanılabilir.
-- Yerel telefon komutları (saat/pil/fener, ayarlar, kamera, arama ekranı) model olmadan çalışır. Arama ekranı açılır, arama otomatik başlatılmaz. Bluetooth ve Wi-Fi ayarları açılır; sessizce değiştirilmez.
-- Yapay zekâ çıktısından telefon komutu çalıştırılmaz.
-- Model küçük olduğu için karmaşık Türkçe ve genel bilgi sorularında yanlış veya yavaş yanıt verebilir. Canlı internet araması, ekran kapalı uyandırma ve kesintisiz dinleme yoktur.
+API anahtarını kaynak koda veya GitHub'a yazma.
 
-## Teknik yapı
+## Android Gemini bağlantısı
 
-- LiteRT-LM Android 0.16.1, CPU backend, Kotlin 2.3.21, AGP 8.13.2, Gradle 8.13, JDK 17, compile SDK 36.
-- Son 60 mesaj şifreli yerel hafızaya kaydedilir. Modele en fazla 4 yakın geçmiş mesajı ve son soru verilir; hafıza kapalıysa yalnız son soru verilir. Model bağlamı sınırlıdır (2048 token).
-- Ağ kütüphanesi kullanılmaz. Model yükleme ve çıkarım arka plandadır; her yanıt sonrası motor kapatılır ve native RAM serbest bırakılır. Yanıtlar tek parça döner.
-- Modelin mevcut lisansı ve teknik bilgisi: https://huggingface.co/litert-community/Qwen3-0.6B
-- LiteRT-LM Kotlin API: https://github.com/google-ai-edge/LiteRT-LM/blob/main/docs/api/kotlin/getting_started.md
+ATLAS AI > Ayarlar > Gemini seç.
 
-## Test durumu
+Sunucu adresi:
+https://senin-sunucun.onrender.com/chat
 
-Kaynak dosya yapısı, XML ve YAML kontrol edilmiştir. Android SDK ve Gradle bu çalışma ortamında bulunmadığından APK derlemesi, gerçek model çıkarımı ve cihaz üzerinde Türkçe ses kalitesi doğrulanmadı. GitHub Actions derlemesi ve fiziksel cihaz testi gerekir. CPU hızı, RAM ve native kütüphane uyumluluğu telefona göre değişir.
+ATLAS_TOKEN:
+Render tarafından oluşturulan erişim kodu.
+
+Kaydet ve sohbeti başlat.
+
+Gemini modunda yerel model indirmek gerekmez.
+
+## Çevrimdışı kullanım
+
+Ayarlar > Qwen Offline seç.
+
+Model indirme adresi:
+
+https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm
+
+Model yaklaşık 614 MB boyutundadır.
+
+İndirilen model dosyasını ATLAS ayarlarından seç.
+
+Yerel model için API anahtarı veya sunucu gerekmez.
+Model performansı telefonun işlemcisine ve RAM'ine bağlıdır.
+
+## Gizlilik
+
+Gemini modunda yeni sorular sunucu ve Google'a gönderilir.
+Geçmiş paylaşımı varsayılan olarak kapalıdır.
+İsteğe bağlı açılırsa son 16 mesaj paylaşılabilir.
+
+API anahtarı yalnız Render ortam değişkenlerinde saklanır.
+Android uygulamasında yalnız erişim kodu bulunur.
+
+Sohbet geçmişi Android Keystore ile şifrelenir.
+
+Türkçe ses tanıma ve sesli yanıt için cihazın
+çevrimdışı Türkçe dil paketlerinin kurulu olması gerekir.
+
+Sürekli arka plan dinleme ve Gemini Live ses akışı yoktur.
+
+## Testler
+
+Altı Python sunucu testi çalıştırılmıştır.
+Gerçek Gemini API bağlantısı kullanıcı kurulumu gerektirir.
+Android APK derlemesi ve cihaz testi henüz doğrulanmamıştır.
+
+## Kaynaklar
+
+https://aistudio.google.com/docs/api-key
+https://render.com/docs/infrastructure-as-code
+https://render.com/docs/free
