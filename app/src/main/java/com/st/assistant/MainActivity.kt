@@ -62,6 +62,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
@@ -71,15 +73,17 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private lateinit var noteStore: NoteStore
     private lateinit var reminderStore: ReminderHistoryStore
     private lateinit var executor: ActionExecutor
+    private val geminiProvider = GeminiChatProvider()
 
     private val welcomeMessage =
-        ChatMessage(false, "Merhaba! Sesle konuşabilir, çip seçebilir veya alttan komut yazabilirsin.")
+        ChatMessage(false, "Merhaba! Komut verebilir veya benimle serbest sohbet edebilirsin.")
 
     private val messages = mutableStateListOf(welcomeMessage)
     private val savedNotes = mutableStateListOf<String>()
     private val reminderHistory = mutableStateListOf<ReminderHistoryItem>()
 
     private var isListening by mutableStateOf(false)
+    private var isThinking by mutableStateOf(false)
     private var liveText by mutableStateOf("")
     private var manualInput by mutableStateOf("")
     private var showNotesSheet by mutableStateOf(false)
@@ -141,13 +145,13 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 }
                 override fun onError(error: Int) {
                     isListening = false
-                    liveText = ""
+                    if (!isThinking) liveText = ""
                 }
                 override fun onResults(results: Bundle?) {
                     isListening = false
                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val spoken = matches?.firstOrNull().orEmpty()
-                    liveText = ""
+                    if (!isThinking) liveText = ""
                     if (spoken.isNotBlank()) handleCommand(spoken)
                 }
                 override fun onPartialResults(partialResults: Bundle?) {
@@ -167,6 +171,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     quickCommands = quickCommands,
                     manualInput = manualInput,
                     isListening = isListening,
+                    isThinking = isThinking,
                     liveText = liveText,
                     showNotesSheet = showNotesSheet,
                     showRemindersSheet = showRemindersSheet,
@@ -260,6 +265,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun clearChatHistory() {
         tts?.stop()
+        isThinking = false
         liveText = ""
         messages.clear()
         messages.add(welcomeMessage)
@@ -292,6 +298,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun handleCommand(spoken: String) {
+        val snapshot = messages.toList()
         messages.add(ChatMessage(true, spoken))
         val parsed = IntentParser.parse(spoken)
         when (parsed) {
@@ -309,6 +316,16 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 reminderStore.addTimer(parsed.seconds)
                 refreshReminders()
                 addBotMessage(executor.execute(parsed))
+            }
+            is AssistantIntent.Unknown -> {
+                isThinking = true
+                liveText = "Gemini düşünüyor..."
+                lifecycleScope.launch {
+                    val reply = geminiProvider.reply(spoken, snapshot)
+                    isThinking = false
+                    liveText = ""
+                    addBotMessage(reply)
+                }
             }
             else -> addBotMessage(executor.execute(parsed))
         }
@@ -341,6 +358,7 @@ fun AssistantScreen(
     quickCommands: List<String>,
     manualInput: String,
     isListening: Boolean,
+    isThinking: Boolean,
     liveText: String,
     showNotesSheet: Boolean,
     showRemindersSheet: Boolean,
@@ -453,7 +471,7 @@ fun AssistantScreen(
         if (liveText.isNotBlank()) {
             Text(
                 text = liveText,
-                color = Color(0xFF93C5FD),
+                color = if (isThinking) Color(0xFFFDE68A) else Color(0xFF93C5FD),
                 fontSize = 14.sp,
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
@@ -473,7 +491,7 @@ fun AssistantScreen(
                 onValueChange = onManualInputChange,
                 modifier = Modifier.weight(1f),
                 singleLine = true,
-                placeholder = { Text("Komut yaz (ör: 07:30 alarm kur)") },
+                placeholder = { Text("Komut yaz veya sohbet et...") },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(
                     onSend = {
@@ -487,6 +505,7 @@ fun AssistantScreen(
                     onSendManual()
                     keyboardController?.hide()
                 },
+                enabled = !isThinking,
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
             ) {
@@ -494,6 +513,7 @@ fun AssistantScreen(
             }
             Button(
                 onClick = onMicClick,
+                enabled = !isThinking,
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (isListening) Color(0xFFEF4444) else Color(0xFF3B82F6)
