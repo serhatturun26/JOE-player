@@ -430,9 +430,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 val storedKey = apiKeyStore.getApiKey()
                 val storedModel = apiKeyStore.getModel()
                 isThinking = true
-                liveText = "Gemini düşünüyor..."
+                liveText = "Gemini yönlendiriyor..."
                 lifecycleScope.launch {
-                    val reply = geminiProvider.reply(
+                    val result = geminiProvider.routeOrReply(
                         userMessage = spoken,
                         recentHistory = snapshot,
                         overrideApiKey = storedKey,
@@ -440,7 +440,52 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     )
                     isThinking = false
                     liveText = ""
-                    addBotMessage(reply)
+
+                    val routed = result.intent
+                    if (routed == null) {
+                        addBotMessage(result.spokenReply)
+                    } else {
+                        when (routed) {
+                            is AssistantIntent.SaveNote -> {
+                                val execReply = executor.execute(routed)
+                                refreshNotes()
+                                addBotMessage("${result.spokenReply} $execReply".trim())
+                            }
+                            is AssistantIntent.SetAlarm -> {
+                                reminderStore.addAlarm(routed.hour, routed.minute)
+                                refreshReminders()
+                                val execReply = executor.execute(routed)
+                                addBotMessage("${result.spokenReply} $execReply".trim())
+                            }
+                            is AssistantIntent.SetTimer -> {
+                                reminderStore.addTimer(routed.seconds)
+                                refreshReminders()
+                                val execReply = executor.execute(routed)
+                                addBotMessage("${result.spokenReply} $execReply".trim())
+                            }
+                            is AssistantIntent.SendLanCommand -> {
+                                val lanReply = executor.executeLanCommand(routed.pathOrUrl)
+                                addBotMessage("${result.spokenReply} $lanReply".trim())
+                            }
+                            is AssistantIntent.FindContact -> {
+                                val granted = ContextCompat.checkSelfPermission(
+                                    this@MainActivity,
+                                    Manifest.permission.READ_CONTACTS
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (accessPermissions.allowContacts && !granted) {
+                                    pendingContactQuery = routed.name
+                                    contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                } else {
+                                    val execReply = executor.execute(routed)
+                                    addBotMessage("${result.spokenReply} $execReply".trim())
+                                }
+                            }
+                            else -> {
+                                val execReply = executor.execute(routed)
+                                addBotMessage("${result.spokenReply} $execReply".trim())
+                            }
+                        }
+                    }
                 }
             }
             else -> addBotMessage(executor.execute(parsed))
