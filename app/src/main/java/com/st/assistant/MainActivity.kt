@@ -38,10 +38,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -74,11 +76,12 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private lateinit var noteStore: NoteStore
     private lateinit var reminderStore: ReminderHistoryStore
     private lateinit var apiKeyStore: ApiKeyStore
+    private lateinit var accessStore: AccessStore
     private lateinit var executor: ActionExecutor
     private val geminiProvider = GeminiChatProvider()
 
     private val welcomeMessage =
-        ChatMessage(false, "Merhaba! Komut verebilir veya benimle serbest sohbet edebilirsin.")
+        ChatMessage(false, "Merhaba! Komut verebilir, cihaz erişimlerini yönetebilir veya sohbet edebilirsin.")
 
     private val messages = mutableStateListOf(welcomeMessage)
     private val savedNotes = mutableStateListOf<String>()
@@ -92,8 +95,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var showRemindersSheet by mutableStateOf(false)
     private var showSettingsSheet by mutableStateOf(false)
     private var settingsApiKey by mutableStateOf("")
-    private var settingsModel by mutableStateOf("gemini-2.5-flash")
+    private var settingsModel by mutableStateOf("gemini-3.5-flash-lite")
+    private var settingsLanUrl by mutableStateOf("http://192.168.1.50:8787")
+    private var accessPermissions by mutableStateOf(AccessPermissions())
     private var pendingAutoListenAfterNotificationPermission = false
+    private var pendingContactQuery by mutableStateOf<String?>(null)
 
     private val quickCommands = listOf(
         "Saat kaç?",
@@ -126,6 +132,25 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private val contactsPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val query = pendingContactQuery
+        pendingContactQuery = null
+        if (granted) {
+            val updated = accessPermissions.copy(allowContacts = true)
+            accessPermissions = updated
+            accessStore.save(updated)
+            if (!query.isNullOrBlank()) {
+                addBotMessage(executor.execute(AssistantIntent.FindContact(query)))
+            } else {
+                addBotMessage("Kişiler erişimi açıldı.")
+            }
+        } else {
+            addBotMessage("Kişiler erişimi için rehber izni verilmedi.")
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -133,9 +158,19 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         noteStore = NoteStore(this)
         reminderStore = ReminderHistoryStore(this)
         apiKeyStore = ApiKeyStore(this)
-        executor = ActionExecutor(this, noteStore)
+        accessStore = AccessStore(this)
+        accessPermissions = accessStore.load()
         settingsApiKey = apiKeyStore.getApiKey()
         settingsModel = apiKeyStore.getModel()
+        settingsLanUrl = accessStore.getLanBaseUrl()
+
+        executor = ActionExecutor(
+            context = this,
+            noteStore = noteStore,
+            permissionsProvider = { accessPermissions },
+            lanBaseUrlProvider = { accessStore.getLanBaseUrl() }
+        )
+
         refreshNotes()
         refreshReminders()
 
@@ -186,6 +221,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     showSettingsSheet = showSettingsSheet,
                     settingsApiKey = settingsApiKey,
                     settingsModel = settingsModel,
+                    settingsLanUrl = settingsLanUrl,
+                    accessPermissions = accessPermissions,
                     hasSavedApiKey = apiKeyStore.getApiKey().isNotBlank(),
                     onManualInputChange = { manualInput = it },
                     onSendManual = {
@@ -200,17 +237,36 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     onOpenSettings = {
                         settingsApiKey = apiKeyStore.getApiKey()
                         settingsModel = apiKeyStore.getModel()
+                        settingsLanUrl = accessStore.getLanBaseUrl()
+                        accessPermissions = accessStore.load()
                         showSettingsSheet = true
                     },
                     onDismissSettings = { showSettingsSheet = false },
                     onSettingsApiKeyChange = { settingsApiKey = it },
                     onSettingsModelChange = { settingsModel = it },
+                    onSettingsLanUrlChange = { settingsLanUrl = it },
+                    onAccessPermissionsChange = { updated ->
+                        val wasContactsOff = !accessPermissions.allowContacts && updated.allowContacts
+                        accessPermissions = updated
+                        accessStore.save(updated)
+                        if (wasContactsOff) {
+                            val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) ==
+                                PackageManager.PERMISSION_GRANTED
+                            if (!granted) {
+                                pendingContactQuery = null
+                                contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                            }
+                        }
+                    },
                     onSaveSettings = {
                         apiKeyStore.saveApiKey(settingsApiKey)
                         apiKeyStore.saveModel(settingsModel)
+                        accessStore.saveLanBaseUrl(settingsLanUrl)
+                        accessStore.save(accessPermissions)
                         settingsModel = apiKeyStore.getModel()
+                        settingsLanUrl = accessStore.getLanBaseUrl()
                         showSettingsSheet = false
-                        addBotMessage("Gemini ayarları kaydedildi (${apiKeyStore.getModel()}).")
+                        addBotMessage("Ayarlar kaydedildi (Model: ${apiKeyStore.getModel()}).")
                     },
                     onClearApiKey = {
                         apiKeyStore.clearApiKey()
@@ -350,6 +406,26 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 refreshReminders()
                 addBotMessage(executor.execute(parsed))
             }
+            is AssistantIntent.FindContact -> {
+                val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) ==
+                    PackageManager.PERMISSION_GRANTED
+                if (accessPermissions.allowContacts && !granted) {
+                    pendingContactQuery = parsed.name
+                    contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                } else {
+                    addBotMessage(executor.execute(parsed))
+                }
+            }
+            is AssistantIntent.SendLanCommand -> {
+                isThinking = true
+                liveText = "Yerel ağa gönderiliyor..."
+                lifecycleScope.launch {
+                    val reply = executor.executeLanCommand(parsed.pathOrUrl)
+                    isThinking = false
+                    liveText = ""
+                    addBotMessage(reply)
+                }
+            }
             is AssistantIntent.Unknown -> {
                 val storedKey = apiKeyStore.getApiKey()
                 val storedModel = apiKeyStore.getModel()
@@ -405,6 +481,8 @@ fun AssistantScreen(
     showSettingsSheet: Boolean,
     settingsApiKey: String,
     settingsModel: String,
+    settingsLanUrl: String,
+    accessPermissions: AccessPermissions,
     hasSavedApiKey: Boolean,
     onManualInputChange: (String) -> Unit,
     onSendManual: () -> Unit,
@@ -414,6 +492,8 @@ fun AssistantScreen(
     onDismissSettings: () -> Unit,
     onSettingsApiKeyChange: (String) -> Unit,
     onSettingsModelChange: (String) -> Unit,
+    onSettingsLanUrlChange: (String) -> Unit,
+    onAccessPermissionsChange: (AccessPermissions) -> Unit,
     onSaveSettings: () -> Unit,
     onClearApiKey: () -> Unit,
     onOpenNotes: () -> Unit,
@@ -612,51 +692,114 @@ fun AssistantScreen(
             sheetState = sheetState,
             containerColor = Color(0xFF141923)
         ) {
-            Column(
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .imePadding()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = "Gemini Ayarları",
-                    color = Color.White,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                OutlinedTextField(
-                    value = settingsApiKey,
-                    onValueChange = onSettingsApiKeyChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    label = { Text("Gemini API Anahtarı") },
-                    placeholder = { Text("AIza...") }
-                )
-                OutlinedTextField(
-                    value = settingsModel,
-                    onValueChange = onSettingsModelChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("Model") },
-                    placeholder = { Text("gemini-2.5-flash") }
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(onClick = onClearApiKey) {
-                        Text("Anahtarı Sil", color = Color(0xFFF87171))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onDismissSettings) {
-                            Text("İptal")
+                item {
+                    Text(
+                        text = "Gemini & Erişim Ayarları",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                item {
+                    OutlinedTextField(
+                        value = settingsApiKey,
+                        onValueChange = onSettingsApiKeyChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text("Gemini API Anahtarı") },
+                        placeholder = { Text("AIza...") }
+                    )
+                }
+                item {
+                    OutlinedTextField(
+                        value = settingsModel,
+                        onValueChange = onSettingsModelChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Model") },
+                        placeholder = { Text("gemini-3.5-flash-lite") }
+                    )
+                }
+                item {
+                    OutlinedTextField(
+                        value = settingsLanUrl,
+                        onValueChange = onSettingsLanUrlChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Yerel Ağ Cihaz Adresi (LAN)") },
+                        placeholder = { Text("http://192.168.1.50:8787") }
+                    )
+                }
+                item {
+                    HorizontalDivider(color = Color(0xFF263042))
+                    Text(
+                        text = "Erişim İzinleri",
+                        color = Color(0xFF93C5FD),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                item {
+                    AccessSwitchRow(
+                        title = "Uygulama Açma",
+                        checked = accessPermissions.allowApps,
+                        onCheckedChange = { onAccessPermissionsChange(accessPermissions.copy(allowApps = it)) }
+                    )
+                }
+                item {
+                    AccessSwitchRow(
+                        title = "Sistem Ayarları",
+                        checked = accessPermissions.allowSettings,
+                        onCheckedChange = { onAccessPermissionsChange(accessPermissions.copy(allowSettings = it)) }
+                    )
+                }
+                item {
+                    AccessSwitchRow(
+                        title = "Web ve Arama",
+                        checked = accessPermissions.allowWeb,
+                        onCheckedChange = { onAccessPermissionsChange(accessPermissions.copy(allowWeb = it)) }
+                    )
+                }
+                item {
+                    AccessSwitchRow(
+                        title = "Kişiler (Rehber)",
+                        checked = accessPermissions.allowContacts,
+                        onCheckedChange = { onAccessPermissionsChange(accessPermissions.copy(allowContacts = it)) }
+                    )
+                }
+                item {
+                    AccessSwitchRow(
+                        title = "Yerel Ağ (LAN)",
+                        checked = accessPermissions.allowLan,
+                        onCheckedChange = { onAccessPermissionsChange(accessPermissions.copy(allowLan = it)) }
+                    )
+                }
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = onClearApiKey) {
+                            Text("Anahtarı Sil", color = Color(0xFFF87171))
                         }
-                        Button(onClick = onSaveSettings) {
-                            Text("Kaydet")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = onDismissSettings) {
+                                Text("İptal")
+                            }
+                            Button(onClick = onSaveSettings) {
+                                Text("Kaydet")
+                            }
                         }
                     }
                 }
@@ -814,5 +957,25 @@ fun AssistantScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AccessSwitchRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF1F2937))
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = title, color = Color.White, fontSize = 15.sp)
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
