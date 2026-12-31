@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,6 +31,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,6 +40,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -50,7 +54,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,15 +68,20 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private lateinit var noteStore: NoteStore
+    private lateinit var reminderStore: ReminderHistoryStore
     private lateinit var executor: ActionExecutor
 
     private val messages = mutableStateListOf(
-        ChatMessage(false, "Merhaba! Ben çevrimdışı asistanın. Mikrofona dokun veya alttaki çipleri kullan.")
+        ChatMessage(false, "Merhaba! Sesle konuşabilir, çip seçebilir veya alttan komut yazabilirsin.")
     )
     private val savedNotes = mutableStateListOf<String>()
+    private val reminderHistory = mutableStateListOf<ReminderHistoryItem>()
+
     private var isListening by mutableStateOf(false)
     private var liveText by mutableStateOf("")
+    private var manualInput by mutableStateOf("")
     private var showNotesSheet by mutableStateOf(false)
+    private var showRemindersSheet by mutableStateOf(false)
 
     private val quickCommands = listOf(
         "Saat kaç?",
@@ -92,8 +103,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
         noteStore = NoteStore(this)
+        reminderStore = ReminderHistoryStore(this)
         executor = ActionExecutor(this, noteStore)
         refreshNotes()
+        refreshReminders()
 
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
@@ -131,10 +144,21 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 AssistantScreen(
                     messages = messages,
                     savedNotes = savedNotes,
+                    reminderHistory = reminderHistory,
                     quickCommands = quickCommands,
+                    manualInput = manualInput,
                     isListening = isListening,
                     liveText = liveText,
                     showNotesSheet = showNotesSheet,
+                    showRemindersSheet = showRemindersSheet,
+                    onManualInputChange = { manualInput = it },
+                    onSendManual = {
+                        val cmd = manualInput.trim()
+                        if (cmd.isNotEmpty()) {
+                            manualInput = ""
+                            handleCommand(cmd)
+                        }
+                    },
                     onOpenNotes = {
                         refreshNotes()
                         showNotesSheet = true
@@ -148,6 +172,32 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                         noteStore.clearNotes()
                         refreshNotes()
                     },
+                    onOpenReminders = {
+                        refreshReminders()
+                        showRemindersSheet = true
+                    },
+                    onDismissReminders = { showRemindersSheet = false },
+                    onDeleteReminder = { index ->
+                        reminderStore.removeAt(index)
+                        refreshReminders()
+                    },
+                    onClearReminders = {
+                        reminderStore.clear()
+                        refreshReminders()
+                    },
+                    onRerunReminder = { item ->
+                        val replayCmd = when {
+                            item.hour != null && item.minute != null ->
+                                "saat ${item.hour}:${String.format(Locale("tr", "TR"), "%02d", item.minute)} alarm kur"
+                            item.seconds != null ->
+                                "${item.seconds} saniye sayaç kur"
+                            else -> null
+                        }
+                        if (replayCmd != null) {
+                            showRemindersSheet = false
+                            handleCommand(replayCmd)
+                        }
+                    },
                     onQuickCommand = { cmd -> handleCommand(cmd) },
                     onMicClick = { checkPermissionAndListen() }
                 )
@@ -158,6 +208,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private fun refreshNotes() {
         savedNotes.clear()
         savedNotes.addAll(noteStore.getNotes())
+    }
+
+    private fun refreshReminders() {
+        reminderHistory.clear()
+        reminderHistory.addAll(reminderStore.getAll())
     }
 
     private fun checkPermissionAndListen() {
@@ -179,11 +234,24 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private fun handleCommand(spoken: String) {
         messages.add(ChatMessage(true, spoken))
         val parsed = IntentParser.parse(spoken)
-        val reply = executor.execute(parsed)
-        if (parsed is AssistantIntent.SaveNote) {
-            refreshNotes()
+        when (parsed) {
+            is AssistantIntent.SaveNote -> {
+                val reply = executor.execute(parsed)
+                refreshNotes()
+                addBotMessage(reply)
+            }
+            is AssistantIntent.SetAlarm -> {
+                reminderStore.addAlarm(parsed.hour, parsed.minute)
+                refreshReminders()
+                addBotMessage(executor.execute(parsed))
+            }
+            is AssistantIntent.SetTimer -> {
+                reminderStore.addTimer(parsed.seconds)
+                refreshReminders()
+                addBotMessage(executor.execute(parsed))
+            }
+            else -> addBotMessage(executor.execute(parsed))
         }
-        addBotMessage(reply)
     }
 
     private fun addBotMessage(text: String) {
@@ -209,23 +277,36 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 fun AssistantScreen(
     messages: List<ChatMessage>,
     savedNotes: List<String>,
+    reminderHistory: List<ReminderHistoryItem>,
     quickCommands: List<String>,
+    manualInput: String,
     isListening: Boolean,
     liveText: String,
     showNotesSheet: Boolean,
+    showRemindersSheet: Boolean,
+    onManualInputChange: (String) -> Unit,
+    onSendManual: () -> Unit,
     onOpenNotes: () -> Unit,
     onDismissNotes: () -> Unit,
     onDeleteNote: (Int) -> Unit,
     onClearNotes: () -> Unit,
+    onOpenReminders: () -> Unit,
+    onDismissReminders: () -> Unit,
+    onDeleteReminder: (Int) -> Unit,
+    onClearReminders: () -> Unit,
+    onRerunReminder: (ReminderHistoryItem) -> Unit,
     onQuickCommand: (String) -> Unit,
     onMicClick: () -> Unit
 ) {
+    val keyboardController = LocalSoftwareKeyboardController.current
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF0E1117))
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         Row(
@@ -241,8 +322,19 @@ fun AssistantScreen(
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold
             )
-            OutlinedButton(onClick = onOpenNotes) {
-                Text("Notlar (${savedNotes.size})", color = Color(0xFF93C5FD))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onOpenReminders,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text("Geçmiş (${reminderHistory.size})", color = Color(0xFF93C5FD), fontSize = 13.sp)
+                }
+                OutlinedButton(
+                    onClick = onOpenNotes,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text("Notlar (${savedNotes.size})", color = Color(0xFF93C5FD), fontSize = 13.sp)
+                }
             }
         }
 
@@ -290,16 +382,41 @@ fun AssistantScreen(
                 fontSize = 14.sp,
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
-                    .padding(vertical = 8.dp)
+                    .padding(vertical = 6.dp)
             )
         }
 
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 12.dp, bottom = 8.dp),
-            contentAlignment = Alignment.Center
+                .padding(top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            OutlinedTextField(
+                value = manualInput,
+                onValueChange = onManualInputChange,
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                placeholder = { Text("Komut yaz (ör: 07:30 alarm kur)") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(
+                    onSend = {
+                        onSendManual()
+                        keyboardController?.hide()
+                    }
+                )
+            )
+            Button(
+                onClick = {
+                    onSendManual()
+                    keyboardController?.hide()
+                },
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
+            ) {
+                Text("Gönder", maxLines = 1, softWrap = false)
+            }
             Button(
                 onClick = onMicClick,
                 shape = CircleShape,
@@ -307,7 +424,7 @@ fun AssistantScreen(
                     containerColor = if (isListening) Color(0xFFEF4444) else Color(0xFF3B82F6)
                 ),
                 contentPadding = PaddingValues(0.dp),
-                modifier = Modifier.size(76.dp)
+                modifier = Modifier.size(56.dp)
             ) {
                 Text(
                     text = if (isListening) "●" else "MIC",
@@ -380,6 +497,88 @@ fun AssistantScreen(
                                         .padding(end = 8.dp)
                                 )
                                 TextButton(onClick = { onDeleteNote(index) }) {
+                                    Text("Sil", color = Color(0xFFF87171))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showRemindersSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = onDismissReminders,
+            sheetState = sheetState,
+            containerColor = Color(0xFF141923)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Alarm & Zamanlayıcı Geçmişi",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (reminderHistory.isNotEmpty()) {
+                        TextButton(onClick = onClearReminders) {
+                            Text("Tümünü Sil", color = Color(0xFFF87171))
+                        }
+                    }
+                }
+
+                if (reminderHistory.isEmpty()) {
+                    Text(
+                        text = "Henüz alarm veya zamanlayıcı geçmişi yok.",
+                        color = Color(0xFF9CA3AF),
+                        modifier = Modifier.padding(vertical = 24.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        itemsIndexed(reminderHistory) { index, item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFF1F2937))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp)
+                                ) {
+                                    Text(
+                                        text = "${item.typeLabel}: ${item.summary}",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = item.createdAt,
+                                        color = Color(0xFF9CA3AF),
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                TextButton(onClick = { onRerunReminder(item) }) {
+                                    Text("Tekrar Kur", color = Color(0xFF93C5FD))
+                                }
+                                TextButton(onClick = { onDeleteReminder(index) }) {
                                     Text("Sil", color = Color(0xFFF87171))
                                 }
                             }
