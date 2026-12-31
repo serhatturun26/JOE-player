@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,6 +73,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var speechRecognizer: SpeechRecognizer? = null
     private lateinit var noteStore: NoteStore
     private lateinit var reminderStore: ReminderHistoryStore
+    private lateinit var apiKeyStore: ApiKeyStore
     private lateinit var executor: ActionExecutor
     private val geminiProvider = GeminiChatProvider()
 
@@ -88,6 +90,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var manualInput by mutableStateOf("")
     private var showNotesSheet by mutableStateOf(false)
     private var showRemindersSheet by mutableStateOf(false)
+    private var showSettingsSheet by mutableStateOf(false)
+    private var settingsApiKey by mutableStateOf("")
+    private var settingsModel by mutableStateOf("gemini-2.5-flash")
     private var pendingAutoListenAfterNotificationPermission = false
 
     private val quickCommands = listOf(
@@ -127,7 +132,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
         noteStore = NoteStore(this)
         reminderStore = ReminderHistoryStore(this)
+        apiKeyStore = ApiKeyStore(this)
         executor = ActionExecutor(this, noteStore)
+        settingsApiKey = apiKeyStore.getApiKey()
+        settingsModel = apiKeyStore.getModel()
         refreshNotes()
         refreshReminders()
 
@@ -175,6 +183,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     liveText = liveText,
                     showNotesSheet = showNotesSheet,
                     showRemindersSheet = showRemindersSheet,
+                    showSettingsSheet = showSettingsSheet,
+                    settingsApiKey = settingsApiKey,
+                    settingsModel = settingsModel,
+                    hasSavedApiKey = apiKeyStore.getApiKey().isNotBlank(),
                     onManualInputChange = { manualInput = it },
                     onSendManual = {
                         val cmd = manualInput.trim()
@@ -185,6 +197,27 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     },
                     onClearChat = { clearChatHistory() },
                     onPinNotification = { ensureNotificationShortcut(autoListen = false) },
+                    onOpenSettings = {
+                        settingsApiKey = apiKeyStore.getApiKey()
+                        settingsModel = apiKeyStore.getModel()
+                        showSettingsSheet = true
+                    },
+                    onDismissSettings = { showSettingsSheet = false },
+                    onSettingsApiKeyChange = { settingsApiKey = it },
+                    onSettingsModelChange = { settingsModel = it },
+                    onSaveSettings = {
+                        apiKeyStore.saveApiKey(settingsApiKey)
+                        apiKeyStore.saveModel(settingsModel)
+                        settingsModel = apiKeyStore.getModel()
+                        showSettingsSheet = false
+                        addBotMessage("Gemini ayarları kaydedildi (${apiKeyStore.getModel()}).")
+                    },
+                    onClearApiKey = {
+                        apiKeyStore.clearApiKey()
+                        settingsApiKey = ""
+                        showSettingsSheet = false
+                        addBotMessage("Kayıtlı API anahtarı silindi.")
+                    },
                     onOpenNotes = {
                         refreshNotes()
                         showNotesSheet = true
@@ -318,10 +351,17 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 addBotMessage(executor.execute(parsed))
             }
             is AssistantIntent.Unknown -> {
+                val storedKey = apiKeyStore.getApiKey()
+                val storedModel = apiKeyStore.getModel()
                 isThinking = true
                 liveText = "Gemini düşünüyor..."
                 lifecycleScope.launch {
-                    val reply = geminiProvider.reply(spoken, snapshot)
+                    val reply = geminiProvider.reply(
+                        userMessage = spoken,
+                        recentHistory = snapshot,
+                        overrideApiKey = storedKey,
+                        overrideModel = storedModel
+                    )
                     isThinking = false
                     liveText = ""
                     addBotMessage(reply)
@@ -362,10 +402,20 @@ fun AssistantScreen(
     liveText: String,
     showNotesSheet: Boolean,
     showRemindersSheet: Boolean,
+    showSettingsSheet: Boolean,
+    settingsApiKey: String,
+    settingsModel: String,
+    hasSavedApiKey: Boolean,
     onManualInputChange: (String) -> Unit,
     onSendManual: () -> Unit,
     onClearChat: () -> Unit,
     onPinNotification: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onDismissSettings: () -> Unit,
+    onSettingsApiKeyChange: (String) -> Unit,
+    onSettingsModelChange: (String) -> Unit,
+    onSaveSettings: () -> Unit,
+    onClearApiKey: () -> Unit,
     onOpenNotes: () -> Unit,
     onDismissNotes: () -> Unit,
     onDeleteNote: (Int) -> Unit,
@@ -399,27 +449,50 @@ fun AssistantScreen(
             Text(
                 text = "ST Assistant",
                 color = Color.White,
-                fontSize = 22.sp,
+                fontSize = 21.sp,
                 fontWeight = FontWeight.Bold
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(
-                    onClick = onPinNotification,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text("Sabitle", color = Color(0xFF93C5FD), fontSize = 12.sp, maxLines = 1)
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(start = 8.dp)
+            ) {
+                item {
+                    OutlinedButton(
+                        onClick = onOpenSettings,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = if (hasSavedApiKey) "Ayarlar •" else "Ayarlar",
+                            color = Color(0xFF93C5FD),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
-                OutlinedButton(
-                    onClick = onOpenReminders,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text("Geçmiş (${reminderHistory.size})", color = Color(0xFF93C5FD), fontSize = 12.sp, maxLines = 1)
+                item {
+                    OutlinedButton(
+                        onClick = onPinNotification,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text("Sabitle", color = Color(0xFF93C5FD), fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
                 }
-                OutlinedButton(
-                    onClick = onOpenNotes,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text("Notlar (${savedNotes.size})", color = Color(0xFF93C5FD), fontSize = 12.sp, maxLines = 1)
+                item {
+                    OutlinedButton(
+                        onClick = onOpenReminders,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text("Geçmiş (${reminderHistory.size})", color = Color(0xFF93C5FD), fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
+                }
+                item {
+                    OutlinedButton(
+                        onClick = onOpenNotes,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text("Notlar (${savedNotes.size})", color = Color(0xFF93C5FD), fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }
@@ -528,6 +601,65 @@ fun AssistantScreen(
                     softWrap = false,
                     overflow = TextOverflow.Clip
                 )
+            }
+        }
+    }
+
+    if (showSettingsSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = onDismissSettings,
+            sheetState = sheetState,
+            containerColor = Color(0xFF141923)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Gemini Ayarları",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                OutlinedTextField(
+                    value = settingsApiKey,
+                    onValueChange = onSettingsApiKeyChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    label = { Text("Gemini API Anahtarı") },
+                    placeholder = { Text("AIza...") }
+                )
+                OutlinedTextField(
+                    value = settingsModel,
+                    onValueChange = onSettingsModelChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Model") },
+                    placeholder = { Text("gemini-2.5-flash") }
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onClearApiKey) {
+                        Text("Anahtarı Sil", color = Color(0xFFF87171))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onDismissSettings) {
+                            Text("İptal")
+                        }
+                        Button(onClick = onSaveSettings) {
+                            Text("Kaydet")
+                        }
+                    }
+                }
             }
         }
     }
