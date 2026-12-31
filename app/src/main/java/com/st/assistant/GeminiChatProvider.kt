@@ -22,7 +22,7 @@ class GeminiChatProvider(
         overrideModel: String = defaultModel
     ): String = withContext(Dispatchers.IO) {
         val effectiveKey = overrideApiKey.trim().ifBlank { fallbackApiKey.trim() }
-        val effectiveModel = overrideModel.trim().ifBlank { defaultModel }
+        val effectiveModel = normalizeModelName(overrideModel).ifBlank { defaultModel }
 
         if (effectiveKey.isBlank()) {
             return@withContext "Gemini API anahtarı tanımlı değil. Sağ üstteki Ayarlar panelinden ekleyebilirsin."
@@ -87,10 +87,16 @@ class GeminiChatProvider(
 
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val responseText = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+            val responseText = stream?.let {
+                BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { r -> r.readText() }
+            }.orEmpty()
 
             if (code !in 200..299) {
-                return@withContext "Gemini yanıt hatası ($code). API anahtarını, modeli veya kotanı kontrol et."
+                val apiMsg = runCatching {
+                    JSONObject(responseText).optJSONObject("error")?.optString("message")
+                }.getOrNull().orEmpty()
+                val detail = if (apiMsg.isNotBlank()) " ($apiMsg)" else ""
+                return@withContext "Gemini yanıt hatası ($code)$detail"
             }
 
             val json = JSONObject(responseText)
@@ -105,5 +111,14 @@ class GeminiChatProvider(
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun normalizeModelName(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isBlank()) return ""
+        if (trimmed.startsWith("projects/")) return ""
+        return trimmed
+            .removePrefix("models/")
+            .trim()
     }
 }
