@@ -3,6 +3,7 @@ package com.st.assistant
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -71,9 +72,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private lateinit var reminderStore: ReminderHistoryStore
     private lateinit var executor: ActionExecutor
 
-    private val messages = mutableStateListOf(
+    private val welcomeMessage =
         ChatMessage(false, "Merhaba! Sesle konuşabilir, çip seçebilir veya alttan komut yazabilirsin.")
-    )
+
+    private val messages = mutableStateListOf(welcomeMessage)
     private val savedNotes = mutableStateListOf<String>()
     private val reminderHistory = mutableStateListOf<ReminderHistoryItem>()
 
@@ -82,6 +84,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var manualInput by mutableStateOf("")
     private var showNotesSheet by mutableStateOf(false)
     private var showRemindersSheet by mutableStateOf(false)
+    private var pendingAutoListenAfterNotificationPermission = false
 
     private val quickCommands = listOf(
         "Saat kaç?",
@@ -91,11 +94,27 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         "5 dakika sayaç kur"
     )
 
-    private val permissionLauncher = registerForActivityResult(
+    private val audioPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) startListening()
         else addBotMessage("Sesli komut için mikrofon izni vermelisin.")
+    }
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            AssistantNotificationHelper.showShortcutNotification(this)
+            addBotMessage("Bildirim kısayolu eklendi.")
+            if (pendingAutoListenAfterNotificationPermission) {
+                pendingAutoListenAfterNotificationPermission = false
+                checkAudioPermissionAndListen()
+            }
+        } else {
+            pendingAutoListenAfterNotificationPermission = false
+            addBotMessage("Bildirim kısayolu için bildirim izni vermelisin.")
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -159,6 +178,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                             handleCommand(cmd)
                         }
                     },
+                    onClearChat = { clearChatHistory() },
+                    onPinNotification = { ensureNotificationShortcut(autoListen = false) },
                     onOpenNotes = {
                         refreshNotes()
                         showNotesSheet = true
@@ -199,10 +220,49 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                         }
                     },
                     onQuickCommand = { cmd -> handleCommand(cmd) },
-                    onMicClick = { checkPermissionAndListen() }
+                    onMicClick = { checkAudioPermissionAndListen() }
                 )
             }
         }
+
+        handleIntentAction(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntentAction(intent)
+    }
+
+    private fun handleIntentAction(intent: Intent?) {
+        if (intent?.getBooleanExtra(AssistantNotificationHelper.EXTRA_AUTO_LISTEN, false) == true) {
+            intent.removeExtra(AssistantNotificationHelper.EXTRA_AUTO_LISTEN)
+            checkAudioPermissionAndListen()
+        }
+    }
+
+    private fun ensureNotificationShortcut(autoListen: Boolean) {
+        pendingAutoListenAfterNotificationPermission = autoListen
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                AssistantNotificationHelper.showShortcutNotification(this)
+                addBotMessage("Bildirim kısayolu aktif.")
+            } else {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        } else {
+            AssistantNotificationHelper.showShortcutNotification(this)
+            addBotMessage("Bildirim kısayolu aktif.")
+        }
+    }
+
+    private fun clearChatHistory() {
+        tts?.stop()
+        liveText = ""
+        messages.clear()
+        messages.add(welcomeMessage)
     }
 
     private fun refreshNotes() {
@@ -215,10 +275,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         reminderHistory.addAll(reminderStore.getAll())
     }
 
-    private fun checkPermissionAndListen() {
+    private fun checkAudioPermissionAndListen() {
         val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
-        if (granted) startListening() else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        if (granted) startListening() else audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     private fun startListening() {
@@ -286,6 +346,8 @@ fun AssistantScreen(
     showRemindersSheet: Boolean,
     onManualInputChange: (String) -> Unit,
     onSendManual: () -> Unit,
+    onClearChat: () -> Unit,
+    onPinNotification: () -> Unit,
     onOpenNotes: () -> Unit,
     onDismissNotes: () -> Unit,
     onDeleteNote: (Int) -> Unit,
@@ -322,18 +384,24 @@ fun AssistantScreen(
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(
+                    onClick = onPinNotification,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text("Sabitle", color = Color(0xFF93C5FD), fontSize = 12.sp, maxLines = 1)
+                }
                 OutlinedButton(
                     onClick = onOpenReminders,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
-                    Text("Geçmiş (${reminderHistory.size})", color = Color(0xFF93C5FD), fontSize = 13.sp)
+                    Text("Geçmiş (${reminderHistory.size})", color = Color(0xFF93C5FD), fontSize = 12.sp, maxLines = 1)
                 }
                 OutlinedButton(
                     onClick = onOpenNotes,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
-                    Text("Notlar (${savedNotes.size})", color = Color(0xFF93C5FD), fontSize = 13.sp)
+                    Text("Notlar (${savedNotes.size})", color = Color(0xFF93C5FD), fontSize = 12.sp, maxLines = 1)
                 }
             }
         }
@@ -344,6 +412,13 @@ fun AssistantScreen(
                 .padding(bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            item {
+                FilterChip(
+                    selected = false,
+                    onClick = onClearChat,
+                    label = { Text("Sohbeti Temizle", maxLines = 1, softWrap = false, color = Color(0xFFFCA5A5)) }
+                )
+            }
             items(quickCommands) { command ->
                 FilterChip(
                     selected = false,
