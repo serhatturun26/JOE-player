@@ -11,20 +11,25 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 class GeminiChatProvider(
-    private val apiKey: String = BuildConfig.GEMINI_API_KEY,
-    private val model: String = "gemini-2.5-flash"
+    private val fallbackApiKey: String = BuildConfig.GEMINI_API_KEY,
+    private val defaultModel: String = "gemini-2.5-flash"
 ) {
 
     suspend fun reply(
         userMessage: String,
-        recentHistory: List<ChatMessage>
+        recentHistory: List<ChatMessage>,
+        overrideApiKey: String = "",
+        overrideModel: String = defaultModel
     ): String = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) {
-            return@withContext "Gemini API anahtarı tanımlı değil. GitHub Secrets içine GEMINI_API_KEY eklemelisin."
+        val effectiveKey = overrideApiKey.trim().ifBlank { fallbackApiKey.trim() }
+        val effectiveModel = overrideModel.trim().ifBlank { defaultModel }
+
+        if (effectiveKey.isBlank()) {
+            return@withContext "Gemini API anahtarı tanımlı değil. Sağ üstteki Ayarlar panelinden ekleyebilirsin."
         }
 
         val endpoint =
-            "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
+            "https://generativelanguage.googleapis.com/v1beta/models/$effectiveModel:generateContent?key=$effectiveKey"
 
         val contentsArray = JSONArray().apply {
             recentHistory.takeLast(8).forEach { msg ->
@@ -85,7 +90,7 @@ class GeminiChatProvider(
             val responseText = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
 
             if (code !in 200..299) {
-                return@withContext "Gemini yanıt hatası ($code). API anahtarını veya kotanı kontrol et."
+                return@withContext "Gemini yanıt hatası ($code). API anahtarını, modeli veya kotanı kontrol et."
             }
 
             val json = JSONObject(responseText)
