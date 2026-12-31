@@ -25,14 +25,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -53,13 +61,24 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private var tts: TextToSpeech? = null
     private var speechRecognizer: SpeechRecognizer? = null
+    private lateinit var noteStore: NoteStore
     private lateinit var executor: ActionExecutor
 
     private val messages = mutableStateListOf(
-        ChatMessage(false, "Merhaba! Ben çevrimdışı asistanın. Mikrofona dokun ve komut ver.")
+        ChatMessage(false, "Merhaba! Ben çevrimdışı asistanın. Mikrofona dokun veya alttaki çipleri kullan.")
     )
+    private val savedNotes = mutableStateListOf<String>()
     private var isListening by mutableStateOf(false)
     private var liveText by mutableStateOf("")
+    private var showNotesSheet by mutableStateOf(false)
+
+    private val quickCommands = listOf(
+        "Saat kaç?",
+        "Tarih",
+        "Notlarımı oku",
+        "Wi-Fi aç",
+        "5 dakika sayaç kur"
+    )
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -72,7 +91,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
-        executor = ActionExecutor(this, NoteStore(this))
+        noteStore = NoteStore(this)
+        executor = ActionExecutor(this, noteStore)
+        refreshNotes()
+
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
@@ -108,12 +130,34 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 AssistantScreen(
                     messages = messages,
+                    savedNotes = savedNotes,
+                    quickCommands = quickCommands,
                     isListening = isListening,
                     liveText = liveText,
+                    showNotesSheet = showNotesSheet,
+                    onOpenNotes = {
+                        refreshNotes()
+                        showNotesSheet = true
+                    },
+                    onDismissNotes = { showNotesSheet = false },
+                    onDeleteNote = { index ->
+                        noteStore.removeNoteAt(index)
+                        refreshNotes()
+                    },
+                    onClearNotes = {
+                        noteStore.clearNotes()
+                        refreshNotes()
+                    },
+                    onQuickCommand = { cmd -> handleCommand(cmd) },
                     onMicClick = { checkPermissionAndListen() }
                 )
             }
         }
+    }
+
+    private fun refreshNotes() {
+        savedNotes.clear()
+        savedNotes.addAll(noteStore.getNotes())
     }
 
     private fun checkPermissionAndListen() {
@@ -136,6 +180,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         messages.add(ChatMessage(true, spoken))
         val parsed = IntentParser.parse(spoken)
         val reply = executor.execute(parsed)
+        if (parsed is AssistantIntent.SaveNote) {
+            refreshNotes()
+        }
         addBotMessage(reply)
     }
 
@@ -157,11 +204,20 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AssistantScreen(
     messages: List<ChatMessage>,
+    savedNotes: List<String>,
+    quickCommands: List<String>,
     isListening: Boolean,
     liveText: String,
+    showNotesSheet: Boolean,
+    onOpenNotes: () -> Unit,
+    onDismissNotes: () -> Unit,
+    onDeleteNote: (Int) -> Unit,
+    onClearNotes: () -> Unit,
+    onQuickCommand: (String) -> Unit,
     onMicClick: () -> Unit
 ) {
     Column(
@@ -172,13 +228,38 @@ fun AssistantScreen(
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Text(
-            text = "ST Assistant",
-            color = Color.White,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(top = 8.dp, bottom = 12.dp)
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "ST Assistant",
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
+            )
+            OutlinedButton(onClick = onOpenNotes) {
+                Text("Notlar (${savedNotes.size})", color = Color(0xFF93C5FD))
+            }
+        }
+
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(quickCommands) { command ->
+                FilterChip(
+                    selected = false,
+                    onClick = { onQuickCommand(command) },
+                    label = { Text(command, maxLines = 1, softWrap = false) }
+                )
+            }
+        }
 
         LazyColumn(
             modifier = Modifier.weight(1f),
@@ -235,6 +316,76 @@ fun AssistantScreen(
                     softWrap = false,
                     overflow = TextOverflow.Clip
                 )
+            }
+        }
+    }
+
+    if (showNotesSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = onDismissNotes,
+            sheetState = sheetState,
+            containerColor = Color(0xFF141923)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Kayıtlı Notlar",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (savedNotes.isNotEmpty()) {
+                        TextButton(onClick = onClearNotes) {
+                            Text("Tümünü Sil", color = Color(0xFFF87171))
+                        }
+                    }
+                }
+
+                if (savedNotes.isEmpty()) {
+                    Text(
+                        text = "Henüz kayıtlı not yok. \"Not al: ...\" diyerek ekleyebilirsin.",
+                        color = Color(0xFF9CA3AF),
+                        modifier = Modifier.padding(vertical = 24.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        itemsIndexed(savedNotes) { index, note ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFF1F2937))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = note,
+                                    color = Color.White,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp)
+                                )
+                                TextButton(onClick = { onDeleteNote(index) }) {
+                                    Text("Sil", color = Color(0xFFF87171))
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
