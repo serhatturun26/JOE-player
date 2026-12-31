@@ -48,6 +48,11 @@ class ActionExecutor(
                     "sound" -> Settings.ACTION_SOUND_SETTINGS
                     "location" -> Settings.ACTION_LOCATION_SOURCE_SETTINGS
                     "apps" -> Settings.ACTION_APPLICATION_SETTINGS
+                    "display" -> Settings.ACTION_DISPLAY_SETTINGS
+                    "notifications" -> Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                    "security" -> Settings.ACTION_SECURITY_SETTINGS
+                    "accessibility" -> Settings.ACTION_ACCESSIBILITY_SETTINGS
+                    "developer" -> Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS
                     else -> Settings.ACTION_SETTINGS
                 }
                 openSettingIfAllowed(perms, action, "İlgili ayar ekranını açıyorum.")
@@ -68,6 +73,23 @@ class ActionExecutor(
                 "\"${intent.query}\" için arama açılıyor."
             }
             is AssistantIntent.FindContact -> findContact(intent.name, perms.allowContacts)
+            is AssistantIntent.PrepareCall -> {
+                val digits = intent.target.filter { it.isDigit() || it == '+' }
+                if (digits.isBlank()) return "Numara bulunamadı."
+                val callIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$digits")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(callIntent)
+                "$digits için arama ekranını açıyorum."
+            }
+            is AssistantIntent.PrepareSms -> {
+                val digits = intent.target.filter { it.isDigit() || it == '+' }
+                val uri = if (digits.isNotBlank()) Uri.parse("smsto:$digits") else Uri.parse("smsto:")
+                val smsIntent = Intent(Intent.ACTION_SENDTO, uri).apply {
+                    putExtra("sms_body", intent.body)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(smsIntent)
+                "Mesaj ekranını açıyorum."
+            }
             is AssistantIntent.SendLanCommand -> "Yerel ağ isteği hazırlanıyor..."
             is AssistantIntent.SetAlarm -> {
                 val alarmIntent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
@@ -160,15 +182,43 @@ class ActionExecutor(
 
     private fun launchAppByName(query: String): String {
         val pm = context.packageManager
+        val q = query.lowercase(Locale("tr", "TR")).trim()
+
+        // 1) Doğrudan paket adı eşleşmesi
+        pm.getLaunchIntentForPackage(q)?.let { launch ->
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(launch)
+            return "$q açılıyor."
+        }
+
+        // 2) Launcher'daki tüm görünen uygulamalar
+        val mainIntent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolveInfos = pm.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL)
+        val matchedActivity = resolveInfos.firstOrNull { info ->
+            val label = info.loadLabel(pm).toString().lowercase(Locale("tr", "TR"))
+            val pkg = info.activityInfo.packageName.lowercase(Locale("tr", "TR"))
+            label.contains(q) || pkg.contains(q)
+        }
+        if (matchedActivity != null) {
+            val pkg = matchedActivity.activityInfo.packageName
+            val launch = pm.getLaunchIntentForPackage(pkg)
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(launch)
+                return "${matchedActivity.loadLabel(pm)} açılıyor."
+            }
+        }
+
+        // 3) Yedek: yüklü uygulama listesi
         val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
-        val matched = apps.firstOrNull { app ->
-            pm.getApplicationLabel(app).toString().lowercase(Locale("tr", "TR")).contains(query)
+        val matchedApp = apps.firstOrNull { app ->
+            pm.getApplicationLabel(app).toString().lowercase(Locale("tr", "TR")).contains(q)
         } ?: return "$query adlı uygulama bulunamadı."
 
-        val launch = pm.getLaunchIntentForPackage(matched.packageName) ?: return "Bu uygulama başlatılamıyor."
+        val launch = pm.getLaunchIntentForPackage(matchedApp.packageName) ?: return "Bu uygulama başlatılamıyor."
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(launch)
-        return "${pm.getApplicationLabel(matched)} açılıyor."
+        return "${pm.getApplicationLabel(matchedApp)} açılıyor."
     }
 
     private fun calculateSimple(raw: String): String {
