@@ -12,22 +12,51 @@ object IntentParser {
         }
 
         if (text.startsWith("not al") || text.contains("not kaydet")) {
-            val content = text
-                .removePrefix("not al")
-                .removePrefix("not kaydet")
-                .trim(':', ',', ' ')
+            val content = text.removePrefix("not al").removePrefix("not kaydet").trim(':', ',', ' ')
             if (content.isNotBlank()) return AssistantIntent.SaveNote(content)
         }
-        if (text.contains("notlarımı oku") || text.contains("notlarım neler")) {
-            return AssistantIntent.ReadNotes
+        if (text.contains("notlarımı oku") || text.contains("notlarım neler")) return AssistantIntent.ReadNotes
+
+        if (text.startsWith("lan ") || text.startsWith("cihaza gönder ") || text.startsWith("tv ")) {
+            val target = text
+                .removePrefix("lan ")
+                .removePrefix("cihaza gönder ")
+                .removePrefix("tv ")
+                .trim()
+            if (target.isNotBlank()) return AssistantIntent.SendLanCommand(target)
         }
 
-        if (text.contains("wifi") || text.contains("wi-fi") || text.contains("kablosuz")) {
-            return AssistantIntent.OpenWifi
+        if (text.startsWith("google'da ara") || text.startsWith("internette ara") || text.endsWith(" ara")) {
+            val q = text
+                .removePrefix("google'da ara")
+                .removePrefix("internette ara")
+                .removeSuffix(" ara")
+                .trim()
+            if (q.isNotBlank()) return AssistantIntent.SearchWeb(q)
         }
-        if (text.contains("bluetooth")) {
-            return AssistantIntent.OpenBluetooth
+
+        if (text.contains("http://") || text.contains("https://") || text.contains(".com") || text.contains(".org")) {
+            val url = Regex("""(https?://\S+|\S+\.(com|org|net|tr)\S*)""").find(text)?.value
+            if (url != null) return AssistantIntent.OpenUrl(url)
         }
+
+        if (text.contains("rehberde") || text.contains("kişilerde") || text.contains("kişi bul")) {
+            val name = text
+                .replace("rehberde", "")
+                .replace("kişilerde", "")
+                .replace("kişi bul", "")
+                .replace("bul", "")
+                .replace("ara", "")
+                .trim()
+            if (name.isNotBlank()) return AssistantIntent.FindContact(name)
+        }
+
+        if (text.contains("wifi") || text.contains("wi-fi") || text.contains("kablosuz")) return AssistantIntent.OpenWifi
+        if (text.contains("bluetooth")) return AssistantIntent.OpenBluetooth
+        if (text.contains("pil ayar") || text.contains("batarya")) return AssistantIntent.OpenSetting("battery")
+        if (text.contains("ses ayar") || text.contains("ses seviyesi")) return AssistantIntent.OpenSetting("sound")
+        if (text.contains("konum ayar") || text.contains("gps")) return AssistantIntent.OpenSetting("location")
+        if (text.contains("uygulama ayar") || text.contains("uygulamalar")) return AssistantIntent.OpenSetting("apps")
 
         if (text.contains("alarm")) {
             val timeRegex = Regex("""(\d{1,2})[:.\s](\d{2})""")
@@ -37,12 +66,11 @@ object IntentParser {
                 val h = match.groupValues[1].toIntOrNull() ?: 8
                 val m = match.groupValues[2].toIntOrNull() ?: 0
                 return AssistantIntent.SetAlarm(h.coerceIn(0, 23), m.coerceIn(0, 59))
-            } else {
-                val hMatch = hourOnlyRegex.find(text)
-                if (hMatch != null) {
-                    val h = hMatch.groupValues[1].toIntOrNull() ?: 8
-                    return AssistantIntent.SetAlarm(h.coerceIn(0, 23), 0)
-                }
+            }
+            val hMatch = hourOnlyRegex.find(text)
+            if (hMatch != null) {
+                val h = hMatch.groupValues[1].toIntOrNull() ?: 8
+                return AssistantIntent.SetAlarm(h.coerceIn(0, 23), 0)
             }
         }
 
@@ -70,10 +98,7 @@ object IntentParser {
                 .removeSuffix("uygulamasını aç")
                 .removeSuffix("uygulamasini aç")
                 .removeSuffix("aç")
-                .replace("'ı", "")
-                .replace("'i", "")
-                .replace("'u", "")
-                .replace("'ü", "")
+                .replace("'ı", "").replace("'i", "").replace("'u", "").replace("'ü", "")
                 .trim()
             if (appName.isNotBlank()) return AssistantIntent.OpenApp(appName)
         }
