@@ -30,6 +30,8 @@ sealed class AssistantIntent {
     data class OpenUrl(val url: String) : AssistantIntent()
     data class SearchWeb(val query: String) : AssistantIntent()
     data class FindContact(val name: String) : AssistantIntent()
+    data class PrepareCall(val target: String) : AssistantIntent()
+    data class PrepareSms(val target: String, val body: String) : AssistantIntent()
     data class SendLanCommand(val pathOrUrl: String) : AssistantIntent()
     data class SaveNote(val content: String) : AssistantIntent()
     data object ReadNotes : AssistantIntent()
