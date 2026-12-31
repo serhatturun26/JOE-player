@@ -21,6 +21,13 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Ensure Gradle Wrapper
+        run: |
+          if [ ! -f ./gradlew ]; then
+            gradle wrapper --gradle-version 8.9 --distribution-type bin --console=plain
+          fi
+          chmod +x ./gradlew
+
       - name: Verify Gradle tasks
         run: ./gradlew :app:tasks --all --console=plain | grep -E "assembleDebug|compileDebugKotlin" || true
 
