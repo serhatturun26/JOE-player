@@ -32,6 +32,8 @@ jobs:
         run: ./gradlew :app:tasks --all --console=plain | grep -E "assembleDebug|compileDebugKotlin" || true
 
       - name: Build Debug APK
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: ./gradlew clean :app:assembleDebug --console=plain
 
       - name: Upload APK
