@@ -17,6 +17,24 @@ object IntentParser {
         }
         if (text.contains("notlarımı oku") || text.contains("notlarım neler")) return AssistantIntent.ReadNotes
 
+        // Arama ekranı hazırlama (direkt arama başlatmaz, onay/tuş ekranını açar)
+        if (text.endsWith(" ara") && !text.contains("google'da") && !text.contains("internette")) {
+            val target = text.removeSuffix(" ara").trim()
+            if (target.isNotBlank()) {
+                return if (target.any { it.isDigit() }) AssistantIntent.PrepareCall(target)
+                else AssistantIntent.FindContact(target)
+            }
+        }
+
+        // Mesaj ekranı hazırlama
+        if (text.startsWith("mesaj at ") || text.startsWith("sms ")) {
+            val rest = text.removePrefix("mesaj at ").removePrefix("sms ").trim()
+            val parts = rest.split(":", limit = 2)
+            val target = parts.firstOrNull()?.trim().orEmpty()
+            val body = parts.getOrNull(1)?.trim().orEmpty()
+            if (target.isNotBlank()) return AssistantIntent.PrepareSms(target, body)
+        }
+
         if (text.startsWith("lan ") || text.startsWith("cihaza gönder ") || text.startsWith("tv ")) {
             val target = text
                 .removePrefix("lan ")
@@ -26,12 +44,8 @@ object IntentParser {
             if (target.isNotBlank()) return AssistantIntent.SendLanCommand(target)
         }
 
-        if (text.startsWith("google'da ara") || text.startsWith("internette ara") || text.endsWith(" ara")) {
-            val q = text
-                .removePrefix("google'da ara")
-                .removePrefix("internette ara")
-                .removeSuffix(" ara")
-                .trim()
+        if (text.startsWith("google'da ara") || text.startsWith("internette ara")) {
+            val q = text.removePrefix("google'da ara").removePrefix("internette ara").trim()
             if (q.isNotBlank()) return AssistantIntent.SearchWeb(q)
         }
 
@@ -42,21 +56,24 @@ object IntentParser {
 
         if (text.contains("rehberde") || text.contains("kişilerde") || text.contains("kişi bul")) {
             val name = text
-                .replace("rehberde", "")
-                .replace("kişilerde", "")
-                .replace("kişi bul", "")
-                .replace("bul", "")
-                .replace("ara", "")
-                .trim()
+                .replace("rehberde", "").replace("kişilerde", "").replace("kişi bul", "")
+                .replace("bul", "").replace("ara", "").trim()
             if (name.isNotBlank()) return AssistantIntent.FindContact(name)
         }
 
+        // Genişletilmiş sistem ayarları
         if (text.contains("wifi") || text.contains("wi-fi") || text.contains("kablosuz")) return AssistantIntent.OpenWifi
         if (text.contains("bluetooth")) return AssistantIntent.OpenBluetooth
+        if (text.contains("geliştirici") || text.contains("developer")) return AssistantIntent.OpenSetting("developer")
+        if (text.contains("erişilebilirlik") || text.contains("accessibility")) return AssistantIntent.OpenSetting("accessibility")
+        if (text.contains("bildirim ayar")) return AssistantIntent.OpenSetting("notifications")
+        if (text.contains("ekran ayar") || text.contains("parlaklık")) return AssistantIntent.OpenSetting("display")
+        if (text.contains("güvenlik") || text.contains("şifre")) return AssistantIntent.OpenSetting("security")
         if (text.contains("pil ayar") || text.contains("batarya")) return AssistantIntent.OpenSetting("battery")
         if (text.contains("ses ayar") || text.contains("ses seviyesi")) return AssistantIntent.OpenSetting("sound")
         if (text.contains("konum ayar") || text.contains("gps")) return AssistantIntent.OpenSetting("location")
         if (text.contains("uygulama ayar") || text.contains("uygulamalar")) return AssistantIntent.OpenSetting("apps")
+        if (text.contains("ayarlar")) return AssistantIntent.OpenSetting("root")
 
         if (text.contains("alarm")) {
             val timeRegex = Regex("""(\d{1,2})[:.\s](\d{2})""")
@@ -93,8 +110,9 @@ object IntentParser {
             return AssistantIntent.Calculate(text)
         }
 
-        if (text.endsWith("aç") || text.endsWith("uygulamasını aç")) {
+        if (text.endsWith("aç") || text.endsWith("uygulamasını aç") || text.startsWith("aç ")) {
             val appName = text
+                .removePrefix("aç ")
                 .removeSuffix("uygulamasını aç")
                 .removeSuffix("uygulamasini aç")
                 .removeSuffix("aç")
